@@ -45,8 +45,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       }
       _keys[1].currentState?.popUntil((route) => route.settings.name == 'workspace-chat' || route.isFirst);
       _select(1);
-      _prompt.clear();
-      if (send) _sendOnReady(draft);
+      if (send) {
+        _prompt.clear();
+        _sendOnReady(draft);
+      }
       return;
     }
     if (chat == null) { store.startNew(); } else { store.open(chat); }
@@ -59,7 +61,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       ));
       if (send) _sendOnReady(draft);
     });
-    _prompt.clear();
+    if (send) _prompt.clear();
   }
 
   void _sendOnReady(String draft) {

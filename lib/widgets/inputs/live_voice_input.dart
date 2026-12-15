@@ -71,12 +71,12 @@ class LiveVoiceInput extends StatelessWidget {
                     settings.bodyFont,
                     size: 16,
                     weight: FontWeight.w600,
-                    color: Colors.white,
+                    color: p.onAccent,
                   ),
                 ),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: p.accent,
-                  foregroundColor: Colors.white,
+                  foregroundColor: p.onAccent,
                   elevation: 0,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(20),

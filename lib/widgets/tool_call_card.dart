@@ -53,7 +53,7 @@ class _ToolCallCardState extends State<ToolCallCard> {
             : failed
                 ? 'Ошибка'
                 : 'Готово';
-        final statusColor = failed ? const Color(0xFFB3261E) : p.accent;
+        final statusColor = failed ? p.error : p.accent;
 
         return Container(
           margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),

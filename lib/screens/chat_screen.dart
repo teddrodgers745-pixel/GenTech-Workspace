@@ -216,8 +216,21 @@ class ChatScreenState extends State<ChatScreen> {
     );
     // Смена активной модели (пресет либо общие настройки) -> переопределение
     // эффективного типа модели для панели ввода.
-    settings.addListener(_onConfigChanged);
+    _lastPaletteId = settings.paletteId;
+    settings.addListener(_onSettingsChanged);
     presets.addListener(_onConfigChanged);
+    _onConfigChanged();
+  }
+
+  late String _lastPaletteId;
+
+  void _onSettingsChanged() {
+    // setPalette notifies synchronously. Repaint via ListenableBuilder without
+    // re-resolving the model or changing the current search mode.
+    if (_lastPaletteId != settings.paletteId) {
+      _lastPaletteId = settings.paletteId;
+      return;
+    }
     _onConfigChanged();
   }
 
@@ -293,7 +306,7 @@ class ChatScreenState extends State<ChatScreen> {
 
   @override
   void dispose() {
-    settings.removeListener(_onConfigChanged);
+    settings.removeListener(_onSettingsChanged);
     presets.removeListener(_onConfigChanged);
     _activeModel.dispose();
     _restoreSub?.cancel();
@@ -1474,7 +1487,7 @@ class ChatScreenState extends State<ChatScreen> {
                         Flexible(
                           child: Text(
                             activeModel.isEmpty
-                                ? 'Быстрый доступ'
+                                ? 'Модель'
                                 : activeModel,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -1730,7 +1743,8 @@ class ChatScreenState extends State<ChatScreen> {
             Icon(Icons.speed, size: 40, color: p.accent),
             const SizedBox(height: 16),
             Text(
-              'GenTech Chat',
+              'GenTech Workspace',
+              textAlign: TextAlign.center,
               style: fontStyle(
                 settings.bodyFont,
                 size: 26,
@@ -1765,7 +1779,7 @@ class ChatScreenState extends State<ChatScreen> {
                     ),
                     style: FilledButton.styleFrom(
                       backgroundColor: p.accent,
-                      foregroundColor: Colors.white,
+                      foregroundColor: p.onAccent,
                     ),
                   ),
                 );

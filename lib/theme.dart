@@ -36,6 +36,9 @@ class Palette {
   });
 
   bool get isDark => brightness == Brightness.dark;
+  Color get onAccent => isDark ? const Color(0xFF17120D) : Colors.white;
+  Color get error => isDark ? const Color(0xFFFFB4AB) : const Color(0xFF9E211B);
+  Color get success => isDark ? const Color(0xFF8ADBA0) : const Color(0xFF216331);
 }
 
 /// Premium Dark — графитовая палитра с медным акцентом.
@@ -55,24 +58,6 @@ const List<Palette> palettes = [
     border: Color(0xFF303034),
     divider: Color(0xFF29292D),
   ),
-  // Светлая (тёплая, не белая): панели и рамки заметно темнее фона
-  // (примерно на 5–10%), чтобы поля ввода и карточки не сливались
-  // с общим фоном.
-  Palette(
-    id: 'light',
-    name: 'Светлая',
-    brightness: Brightness.light,
-    bg: const Color(0xFFFDFBF7),
-    surface: const Color(0xFFF2EDE3),
-    card: const Color(0xFFECE7DB),
-    text: const Color(0xFF2B2824),
-    muted: const Color(0xFF5C564E),
-    accent: const Color(0xFFC2784A),
-    userBg: const Color(0xFFE6E0D2),
-    codeBg: const Color(0xFFE9E4D8),
-    border: const Color(0xFFD9D0C0),
-    divider: const Color(0xFFE0DBD0),
-  ),
   // Книжная (сепия)
   Palette(
     id: 'sepia',
@@ -83,7 +68,7 @@ const List<Palette> palettes = [
     card: const Color(0xFFF0E8D4),
     text: const Color(0xFF3B3226),
     muted: const Color(0xFF5A4D3B),
-    accent: const Color(0xFF9C5B2E),
+    accent: const Color(0xFF824621),
     userBg: const Color(0xFFEBE0C6),
     codeBg: const Color(0xFFEAE0C8),
     border: const Color(0xFFD9CCAB),
@@ -98,12 +83,30 @@ const List<Palette> palettes = [
     surface: const Color(0xFF0D0D0D),
     card: const Color(0xFF151515),
     text: const Color(0xFFF5F0EB),
-    muted: const Color(0xFF8A8A8A),
+    muted: const Color(0xFFA1A1A1),
     accent: const Color(0xFFD99A6C),
     userBg: const Color(0xFF1A1A1A),
     codeBg: const Color(0xFF0A0A0A),
     border: const Color(0xFF2A2A2A),
     divider: const Color(0xFF1F1F1F),
+  ),
+  // Светлая (тёплая, не белая): панели и рамки заметно темнее фона
+  // (примерно на 5–10%), чтобы поля ввода и карточки не сливались
+  // с общим фоном.
+  Palette(
+    id: 'light',
+    name: 'Светлая',
+    brightness: Brightness.light,
+    bg: const Color(0xFFFDFBF7),
+    surface: const Color(0xFFF2EDE3),
+    card: const Color(0xFFECE7DB),
+    text: const Color(0xFF2B2824),
+    muted: const Color(0xFF5C564E),
+    accent: const Color(0xFF914822),
+    userBg: const Color(0xFFE6E0D2),
+    codeBg: const Color(0xFFE9E4D8),
+    border: const Color(0xFFD9D0C0),
+    divider: const Color(0xFFE0DBD0),
   ),
 ];
 
@@ -145,6 +148,10 @@ TextStyle fontStyle(
     height: height,
     fontWeight: weight,
   );
+  // Android supplies Roboto. The default code face ships with the app.
+  if (family == 'Roboto' || family == 'JetBrains Mono') {
+    return base.copyWith(fontFamily: family);
+  }
   try {
     return GoogleFonts.getFont(family, textStyle: base);
   } catch (_) {
@@ -182,7 +189,9 @@ ThemeData buildTheme(Palette p) {
     surface: p.bg,
     onSurface: p.text,
     primary: p.accent,
-    onPrimary: p.isDark ? const Color(0xFF17120D) : Colors.white,
+    error: p.error,
+    onSurfaceVariant: p.muted,
+    onPrimary: p.onAccent,
     outline: p.border,
   );
 
@@ -204,7 +213,7 @@ ThemeData buildTheme(Palette p) {
       centerTitle: false,
       systemOverlayStyle:
           p.isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
-      titleTextStyle: TextStyle(
+      titleTextStyle: base.textTheme.titleLarge?.copyWith(
         fontSize: 18,
         fontWeight: FontWeight.w600,
         color: p.text,
@@ -232,7 +241,7 @@ ThemeData buildTheme(Palette p) {
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         backgroundColor: p.accent,
-        foregroundColor: p.isDark ? const Color(0xFF17120D) : Colors.white,
+        foregroundColor: p.onAccent,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         minimumSize: const Size(48, 48),
       ),
@@ -270,11 +279,11 @@ ThemeData buildTheme(Palette p) {
       ),
       errorBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: Color(0xFFB3261E), width: 1),
+        borderSide: BorderSide(color: p.error, width: 1),
       ),
       focusedErrorBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: Color(0xFFB3261E), width: 2),
+        borderSide: BorderSide(color: p.error, width: 2),
       ),
     ),
     chipTheme: ChipThemeData(
@@ -307,7 +316,7 @@ ThemeData buildTheme(Palette p) {
     ),
     floatingActionButtonTheme: FloatingActionButtonThemeData(
       backgroundColor: p.accent,
-      foregroundColor: Colors.white,
+      foregroundColor: p.onAccent,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
     ),
     iconTheme: IconThemeData(color: p.text, size: 22),
@@ -322,10 +331,10 @@ ThemeData buildTheme(Palette p) {
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
         backgroundColor: p.accent,
-        foregroundColor: Colors.white,
+        foregroundColor: p.onAccent,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+        textStyle: base.textTheme.labelLarge?.copyWith(fontSize: 15, fontWeight: FontWeight.w600),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(

@@ -89,12 +89,9 @@ class _TextChatInputState extends State<TextChatInput> {
     Color(0xFF38BDF8), // low — голубой
     Color(0xFF4ADE80), // medium — зелёный
     Color(0xFFFFAB40), // high — красно-жёлтый (огонь)
-    Color(0xFFFF5252), // xhigh — красный
+    Color(0xFFFF9191), // xhigh — красный
     Color(0xFFC084FC), // max — фиолетовый
   ];
-
-  static const Color _searchFill = Color(0xFF3B82F6);
-  static const Color _searchTextOn = Color(0xFFF3F7FF);
 
   TextEditingController get _effectiveController =>
       widget.controller ?? (_internalController ??= TextEditingController());
@@ -150,13 +147,13 @@ class _TextChatInputState extends State<TextChatInput> {
   }
 
   /// Форматирование идентификатора уровня для текста капсулы:
-  /// 'off'/'none' -> 'Off', 'xhigh' -> 'X-High', 'max' -> 'Max';
+  /// 'off'/'none' -> 'Выкл.', 'xhigh' -> 'X-High', 'max' -> 'Max';
   /// неизвестные значения — с заглавной первой буквы.
   static String formatReasoningLabel(String id) {
     switch (id.trim().toLowerCase()) {
       case 'off':
       case 'none':
-        return 'Off';
+        return 'Выкл.';
       case 'low':
         return 'Low';
       case 'medium':
@@ -169,7 +166,7 @@ class _TextChatInputState extends State<TextChatInput> {
         return 'Max';
     }
     final t = id.trim();
-    if (t.isEmpty) return 'Off';
+    if (t.isEmpty) return 'Выкл.';
     return '${t[0].toUpperCase()}${t.substring(1)}';
   }
 
@@ -313,15 +310,20 @@ class _TextChatInputState extends State<TextChatInput> {
                     maxLines: 6,
                   ),
                   const SizedBox(height: 6),
-                  Row(
+                  OverflowBar(
+                    alignment: MainAxisAlignment.spaceBetween,
+                    overflowAlignment: OverflowBarAlignment.end,
+                    overflowSpacing: 6,
                     children: [
-                      // ЛЕВАЯ ГРУППА: «Мышление», затем «Поиск» — обычный
-                      // Row без скролла и обёрток: капсулы не обрезаются.
-                      _reasoningCapsule(),
-                      const SizedBox(width: 8),
-                      _searchCapsule(p),
-                      // Распорка: раздвигает группы по краям.
-                      const Spacer(),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          if (widget.capabilities.reasoningLevels.isNotEmpty)
+                            _reasoningCapsule(p),
+                          _searchCapsule(p),
+                        ],
+                      ),
                       // ПРАВАЯ ГРУППА: [Скрепка] -> [Микрофон] -> [Отправить]
                       Row(
                         mainAxisSize: MainAxisSize.min,
@@ -391,7 +393,7 @@ class _TextChatInputState extends State<TextChatInput> {
           : (canSend ? widget.onSend : null),
       style: IconButton.styleFrom(
         backgroundColor: p.accent,
-        foregroundColor: p.isDark ? const Color(0xFF17120D) : Colors.white,
+        foregroundColor: p.onAccent,
         disabledBackgroundColor: p.accent.withValues(alpha: 0.35),
         shape: const CircleBorder(),
       ),
@@ -449,16 +451,16 @@ class _TextChatInputState extends State<TextChatInput> {
     );
   }
 
-  Widget _reasoningCapsule() {
+  Widget _reasoningCapsule(Palette p) {
     // Модель не поддерживает reasoning (список уровней пуст):
     // капсула «Мышление» полностью скрывается.
     final allowed = widget.capabilities.reasoningLevels;
-    if (allowed.isEmpty) return const SizedBox.shrink();
     final effectiveId = _effectiveReasoningId(allowed);
     final label = formatReasoningLabel(effectiveId);
     final level = ReasoningMapper.fromId(effectiveId);
-    final fill = _reasoningFills[level.index];
-    final levelColor = _reasoningLevelColors[level.index];
+    final inactive = level == ReasoningLevel.off;
+    final fill = inactive ? p.card : _reasoningFills[level.index];
+    final levelColor = inactive ? p.muted : _reasoningLevelColors[level.index];
     final Widget leading = _buildReasoningIcon(level, levelColor);
     return Tooltip(
       message:
@@ -477,7 +479,7 @@ class _TextChatInputState extends State<TextChatInput> {
             color: fill,
             borderRadius: BorderRadius.circular(_radius),
             border: Border.all(color: levelColor.withValues(alpha: 0.35)),
-            boxShadow: [
+            boxShadow: inactive ? null : [
               BoxShadow(
                 color: fill.withValues(alpha: 0.35),
                 blurRadius: 10,
@@ -520,20 +522,20 @@ class _TextChatInputState extends State<TextChatInput> {
     final Color borderColor;
     if (!available) {
       // Состояние 1: SearchMode.off — серая неактивная капсула.
-      fill = const Color(0xFF3A3733).withValues(alpha: 0.25);
-      content = Colors.grey;
+      fill = p.card;
+      content = p.muted;
       borderColor = p.border;
     } else if (configuredMode == SearchMode.native ||
         (nativeSupported && on)) {
-      // Состояние 2: режим native либо поиск включён в чате — синяя активная.
-      fill = _searchFill;
-      content = _searchTextOn;
-      borderColor = _searchFill;
+      // Состояние 2: режим native либо поиск включён в чате — активная.
+      fill = p.accent;
+      content = p.onAccent;
+      borderColor = p.accent;
     } else {
       // Состояние 3: режим настроен, но временно отключён для чата.
-      fill = _searchFill.withValues(alpha: 0.14);
-      content = _searchFill;
-      borderColor = _searchFill.withValues(alpha: 0.45);
+      fill = p.accent.withValues(alpha: 0.14);
+      content = p.accent;
+      borderColor = p.accent.withValues(alpha: 0.45);
     }
     return InkWell(
       borderRadius: BorderRadius.circular(_radius),
@@ -543,7 +545,6 @@ class _TextChatInputState extends State<TextChatInput> {
         curve: Curves.easeOut,
         height: 36,
         padding: const EdgeInsets.symmetric(horizontal: 14),
-        alignment: Alignment.center,
         decoration: BoxDecoration(
           color: fill,
           borderRadius: BorderRadius.circular(_radius),

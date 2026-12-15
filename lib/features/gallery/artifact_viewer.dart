@@ -205,8 +205,8 @@ class ArtifactViewer extends StatelessWidget {
                         child: OutlinedButton.icon(
                           onPressed: () => _delete(context),
                           style: OutlinedButton.styleFrom(
-                            foregroundColor: const Color(0xFFB3261E),
-                            side: const BorderSide(color: Color(0xFFB3261E)),
+                            foregroundColor: p.error,
+                            side: BorderSide(color: p.error),
                           ),
                           icon: const Icon(Icons.delete_outline, size: 18),
                           label: const Text('Удалить'),

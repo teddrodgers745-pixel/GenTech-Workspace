@@ -70,8 +70,12 @@ class _ToolsScreenState extends State<ToolsScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final p = settings.palette;
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: settings,
+    builder: (context, _) => _buildContent(context, settings.palette),
+  );
+
+  Widget _buildContent(BuildContext context, Palette p) {
     return Scaffold(
       appBar: AppBar(title: const Text('Инструменты')),
       body: SafeArea(

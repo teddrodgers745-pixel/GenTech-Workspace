@@ -35,8 +35,6 @@ class SearchSettingsSection extends StatefulWidget {
 enum _ProbeState { idle, checking, supported, unsupported, error }
 
 class _SearchSettingsSectionState extends State<SearchSettingsSection> {
-  static const Color _green = Color(0xFF2E7D32);
-  static const Color _red = Color(0xFFB3261E);
 
   late final TextEditingController _apiKey;
   late final TextEditingController _toolModel;
@@ -220,17 +218,17 @@ class _SearchSettingsSectionState extends State<SearchSettingsSection> {
         );
       case _ProbeState.supported:
         return _banner(
-          border: _green,
-          bg: _green.withValues(alpha: 0.12),
+          border: p.success,
+          bg: p.success.withValues(alpha: 0.12),
           content: Row(
             children: [
-              const Expanded(
+              Expanded(
                 child: Text(
                   '🟢 Провайдер поддерживает веб-поиск',
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
-                    color: _green,
+                    color: p.success,
                   ),
                 ),
               ),
@@ -247,24 +245,24 @@ class _SearchSettingsSectionState extends State<SearchSettingsSection> {
         );
       case _ProbeState.unsupported:
         return _banner(
-          border: _red,
-          bg: _red.withValues(alpha: 0.10),
+          border: p.error,
+          bg: p.error.withValues(alpha: 0.10),
           content: Row(
             children: [
-              const Expanded(
+              Expanded(
                 child: Text(
                   '🔴 Текущая модель не поддерживает поиск',
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
-                    color: _red,
+                    color: p.error,
                   ),
                 ),
               ),
               TextButton(
                 onPressed: _runProbe,
                 style: TextButton.styleFrom(
-                  foregroundColor: _red,
+                  foregroundColor: p.error,
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   minimumSize: Size.zero,
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,

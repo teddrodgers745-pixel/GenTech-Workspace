@@ -2,7 +2,9 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'app_state.dart';
 import 'core/auth/polza_auth_service.dart';
@@ -18,6 +20,12 @@ import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks(
+      const ['JetBrains Mono'],
+      await rootBundle.loadString('assets/fonts/OFL.txt'),
+    );
+  });
   await storage.init();
   await settings.load();
   await store.load();
@@ -212,9 +220,7 @@ class GenTechChatApp extends StatelessWidget {
   }
 }
 
-/// Экран-заставка: тёмный тёплый фон (#1B1A19, как у приложения),
-/// в центре — белый скруглённый квадрат (радиус 28) с одной медной
-/// искрой-логотипом. Без подписи: чистый минималистичный квадрат.
+/// Flutter-заставка использует уже загруженную тему.
 /// Через 500 мс плавный переход на WorkspaceScreen.
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -244,20 +250,20 @@ class _SplashScreenState extends State<SplashScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF101012),
+      backgroundColor: settings.palette.bg,
       body: Center(
         child: Container(
           width: 104,
           height: 104,
           decoration: BoxDecoration(
-            color: const Color(0xFF1C1C20),
+            color: settings.palette.card,
             borderRadius: BorderRadius.circular(24),
           ),
-          child: const Center(
+          child: Center(
             child: Icon(
               Icons.auto_awesome,
               size: 52,
-              color: Color(0xFFE9A05C),
+              color: settings.palette.accent,
             ),
           ),
         ),

@@ -279,7 +279,7 @@ class _ImageGenInputState extends State<ImageGenInput> {
       onPressed: widget.streaming ? widget.onStop : widget.onSend,
       style: IconButton.styleFrom(
         backgroundColor: p.accent,
-        foregroundColor: Colors.white,
+        foregroundColor: p.onAccent,
         shape: const CircleBorder(),
       ),
       icon: Icon(

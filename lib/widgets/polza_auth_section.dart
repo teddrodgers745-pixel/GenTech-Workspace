@@ -22,8 +22,6 @@ class PolzaAuthSection extends StatefulWidget {
   @override
   State<PolzaAuthSection> createState() => _PolzaAuthSectionState();
 
-  static const Color _ok = Color(0xFF2E7D32);
-  static const Color _bad = Color(0xFFB3261E);
 }
 
 class _PolzaAuthSectionState extends State<PolzaAuthSection> {
@@ -223,19 +221,19 @@ class _PolzaAuthSectionState extends State<PolzaAuthSection> {
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: PolzaAuthSection._bad.withValues(alpha: 0.12),
+              color: p.error.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
-                color: PolzaAuthSection._bad.withValues(alpha: 0.35),
+                color: p.error.withValues(alpha: 0.35),
               ),
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(
+                Icon(
                   Icons.error_outline_rounded,
                   size: 18,
-                  color: PolzaAuthSection._bad,
+                  color: p.error,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -262,7 +260,7 @@ class _PolzaAuthSectionState extends State<PolzaAuthSection> {
               ),
               style: FilledButton.styleFrom(
                 backgroundColor: p.accent,
-                foregroundColor: Colors.white,
+                foregroundColor: p.onAccent,
                 padding: const EdgeInsets.symmetric(vertical: 13),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
@@ -351,7 +349,7 @@ class _PolzaAuthSectionState extends State<PolzaAuthSection> {
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _iconBox(p, Icons.verified_user_rounded, PolzaAuthSection._ok),
+            _iconBox(p, Icons.verified_user_rounded, p.success),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -370,7 +368,7 @@ class _PolzaAuthSectionState extends State<PolzaAuthSection> {
                           color: p.text,
                         ),
                       ),
-                      _badge('Подключено', PolzaAuthSection._ok, p),
+                      _badge('Подключено', p.success, p),
                     ],
                   ),
                   const SizedBox(height: 3),

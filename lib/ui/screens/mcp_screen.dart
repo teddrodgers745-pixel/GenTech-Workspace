@@ -214,8 +214,12 @@ class _McpScreenState extends State<McpScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final p = settings.palette;
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: settings,
+    builder: (context, _) => _buildContent(context, settings.palette),
+  );
+
+  Widget _buildContent(BuildContext context, Palette p) {
     return Scaffold(
       appBar: AppBar(title: const Text('MCP-серверы')),
       body: SafeArea(

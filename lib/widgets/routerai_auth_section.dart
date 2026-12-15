@@ -20,8 +20,6 @@ class RouterAiAuthSection extends StatefulWidget {
   @override
   State<RouterAiAuthSection> createState() => _RouterAiAuthSectionState();
 
-  static const Color _ok = Color(0xFF2E7D32);
-  static const Color _bad = Color(0xFFB3261E);
 }
 
 class _RouterAiAuthSectionState extends State<RouterAiAuthSection> {
@@ -212,19 +210,19 @@ class _RouterAiAuthSectionState extends State<RouterAiAuthSection> {
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: RouterAiAuthSection._bad.withValues(alpha: 0.12),
+              color: p.error.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
-                color: RouterAiAuthSection._bad.withValues(alpha: 0.35),
+                color: p.error.withValues(alpha: 0.35),
               ),
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(
+                Icon(
                   Icons.error_outline_rounded,
                   size: 18,
-                  color: RouterAiAuthSection._bad,
+                  color: p.error,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -251,7 +249,7 @@ class _RouterAiAuthSectionState extends State<RouterAiAuthSection> {
               ),
               style: FilledButton.styleFrom(
                 backgroundColor: p.accent,
-                foregroundColor: Colors.white,
+                foregroundColor: p.onAccent,
                 padding: const EdgeInsets.symmetric(vertical: 13),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
@@ -313,7 +311,7 @@ class _RouterAiAuthSectionState extends State<RouterAiAuthSection> {
             _iconBox(
               p,
               Icons.verified_user_rounded,
-              RouterAiAuthSection._ok,
+              p.success,
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -333,7 +331,7 @@ class _RouterAiAuthSectionState extends State<RouterAiAuthSection> {
                           color: p.text,
                         ),
                       ),
-                      _badge('Подключено', RouterAiAuthSection._ok, p),
+                      _badge('Подключено', p.success, p),
                     ],
                   ),
                   const SizedBox(height: 2),

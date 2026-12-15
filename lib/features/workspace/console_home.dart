@@ -398,7 +398,7 @@ class ConsoleHome extends StatelessWidget {
                     icon: const Icon(Icons.arrow_upward_rounded),
                     style: IconButton.styleFrom(
                         backgroundColor: p.accent,
-                        foregroundColor: p.isDark ? Colors.black : Colors.white,
+                        foregroundColor: p.onAccent,
                         minimumSize: const Size(44, 44))))
           ])));
 }

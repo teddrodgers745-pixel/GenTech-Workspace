@@ -120,6 +120,34 @@ class NetworkError extends GenError {
       : 'Ошибка соединения. $details';
 }
 
+/// Сбой разрешения домена до подтверждения отправки запроса.
+class DnsError extends NetworkError {
+  const DnsError({String host = ''}) : super(details: host);
+
+  String get host => details;
+
+  @override
+  String get code => 'dns';
+
+  @override
+  String get message => 'Не удалось определить IP-адрес сервера'
+      '${host.isEmpty ? '' : ' $host'}. Проверьте интернет, VPN и частный DNS.';
+}
+
+/// Платный запрос мог быть принят, но результат не получен.
+class ImageRequestUncertainError extends NetworkError {
+  const ImageRequestUncertainError({super.details = ''});
+
+  @override
+  String get code => 'image_uncertain';
+
+  @override
+  String get message => 'Результат генерации не получен. '
+      'Провайдер мог принять запрос и списать средства. '
+      'Проверьте историю задач и баланс перед повтором. '
+      '$details';
+}
+
 /// Запрос отклонён провайдером по содержимому либо неверным параметрам (400/422).
 class BadRequestError extends GenError {
   const BadRequestError({this.details = ''});

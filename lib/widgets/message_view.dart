@@ -36,6 +36,7 @@ import 'tool_call_card.dart';
 class MessageView extends StatelessWidget {
   final ChatMessage message;
   final bool streaming;
+  final String? imageStatus;
   final VoidCallback? onRegenerate;
 
   /// Части сообщения (ImagePart/VideoPart) для прямого отображения.
@@ -46,6 +47,7 @@ class MessageView extends StatelessWidget {
     super.key,
     required this.message,
     this.streaming = false,
+    this.imageStatus,
     this.onRegenerate,
     this.parts = const <MessagePart>[],
   });
@@ -103,7 +105,7 @@ class MessageView extends StatelessWidget {
         // Плашка «Думает...»: стриминг идёт, текст ответа ещё пуст, а
         // уровень размышлений не выключен — reasoning-модели думают
         // 10-20 секунд до первого токена, показываем счётчик секунд.
-        final thinking = streaming &&
+        final thinking = imageStatus == null && streaming &&
             message.content.isEmpty &&
             ReasoningMapper.fromId(settings.reasoningLevel) !=
                 ReasoningLevel.off;
@@ -126,6 +128,23 @@ class MessageView extends StatelessWidget {
               ..._contentWidgets(message.content),
               ..._costWidgets(p),
               ..._sourcesWidgets(p),
+              if (imageStatus != null && message.content.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2, color: p.accent,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(child: Text(imageStatus!, style: TextStyle(color: p.muted))),
+                    ],
+                  ),
+                ),
               if (thinking) ThinkingIndicator(p: p),
               if (!streaming && message.content.isNotEmpty)
                 Row(

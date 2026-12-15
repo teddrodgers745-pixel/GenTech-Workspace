@@ -8,6 +8,7 @@ import 'package:dio/dio.dart';
 
 import '../../services/chat_service.dart' show ChatServiceException;
 import 'gen_error.dart';
+import '../network/network_diagnostics.dart';
 
 /// Преобразует любые исключения генерации в типизированный [GenError]:
 ///  - 401/403 -> AuthError;
@@ -63,6 +64,12 @@ abstract final class GenErrorMapper {
 
   /// Разбор DioException: таймауты, HTTP-статус из badResponse, сеть.
   static GenError _fromDio(DioException e) {
+    if ((e.type == DioExceptionType.connectionError ||
+            e.type == DioExceptionType.unknown) &&
+        (NetworkDiagnostics.isDnsFailure(e.error) ||
+            NetworkDiagnostics.isDnsFailure(e.message))) {
+      return DnsError(host: NetworkDiagnostics.safeHost(e.requestOptions.uri.host));
+    }
     switch (e.type) {
       case DioExceptionType.connectionTimeout:
       case DioExceptionType.sendTimeout:
@@ -207,6 +214,10 @@ abstract final class GenErrorMapper {
         return ContentFiltered(details: details);
       case 'timeout':
         return JobTimeout(details: details);
+      case 'dns':
+        return DnsError(host: NetworkDiagnostics.safeHost(details));
+      case 'image_uncertain':
+        return ImageRequestUncertainError(details: details);
       case 'network':
         return NetworkError(details: details);
       case 'bad_request':

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/models/gen_error.dart';
 import '../../../core/models/gen_error_mapper.dart';
+import '../../../core/network/network_diagnostics.dart';
 import '../../../screens/settings_screen.dart';
 
 /// Контекстное действие карточки ошибки. Ровно одно на карточку.
@@ -54,6 +55,8 @@ class ErrorBubble extends StatelessWidget {
         RateLimited() => 'Слишком много запросов',
         ModelNotFoundError() => 'Модель недоступна',
         ServerError() => 'Сервер недоступен',
+        DnsError() => 'Ошибка DNS',
+        ImageRequestUncertainError() => 'Результат генерации неизвестен',
         NetworkError() => 'Проблема с сетью',
         ContentFiltered() => 'Запрос отклонён фильтром',
         JobTimeout() => 'Истекло время ожидания',
@@ -80,7 +83,23 @@ class ErrorBubble extends StatelessWidget {
         _ErrorAction.settings => 'Настройки',
       };
 
-  void _run(BuildContext context) {
+  Future<void> _run(BuildContext context) async {
+    if (error is ImageRequestUncertainError && _action == _ErrorAction.retry) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Создать новый запрос?'),
+          content: const Text('Предыдущая генерация могла быть оплачена. '
+              'Новая попытка может привести к повторному списанию средств.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Отмена')),
+            TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Повторить')),
+          ],
+        ),
+      );
+      if (confirmed == true && context.mounted) onRetry?.call();
+      return;
+    }
     switch (_action) {
       case _ErrorAction.retry:
         onRetry?.call();
@@ -107,13 +126,35 @@ class ErrorBubble extends StatelessWidget {
     );
   }
 
+  void _diagnose(BuildContext context, String host) {
+    final future = NetworkDiagnostics.check(host);
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Проверка подключения'),
+        content: FutureBuilder<String>(
+          future: future,
+          builder: (context, snapshot) => snapshot.connectionState == ConnectionState.done
+              ? Text(snapshot.data ?? 'Не удалось выполнить проверку.')
+              : const Row(children: [
+                  SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2)),
+                  SizedBox(width: 12),
+                  Expanded(child: Text('Проверяем DNS и HTTPS…')),
+                ]),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Закрыть'))],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final details = GenErrorMapper.detailsOf(error);
-    final bodyText =
-        details.trim().isEmpty ? 'Не удалось получить ответ от модели.' : details;
+    final bodyText = error is DnsError || error is ImageRequestUncertainError
+        ? error.message
+        : (details.trim().isEmpty ? 'Не удалось получить ответ от модели.' : details);
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.symmetric(vertical: 6),
@@ -180,7 +221,8 @@ class ErrorBubble extends StatelessWidget {
           Align(
             alignment: Alignment.centerLeft,
             child: OutlinedButton.icon(
-              onPressed: () => _run(context),
+              onPressed: _action == _ErrorAction.retry && onRetry == null
+                  ? null : () => _run(context),
               style: OutlinedButton.styleFrom(
                 foregroundColor: cs.primary,
                 side: BorderSide(color: cs.primary, width: 1.4),
@@ -205,6 +247,13 @@ class ErrorBubble extends StatelessWidget {
               label: Text(_actionLabel),
             ),
           ),
+          if (error case DnsError(:final host))
+            if (NetworkDiagnostics.validHost(host))
+              TextButton.icon(
+                onPressed: () => _diagnose(context, host),
+                icon: const Icon(Icons.wifi_rounded),
+                label: const Text('Проверить подключение'),
+              ),
         ],
       ),
     );

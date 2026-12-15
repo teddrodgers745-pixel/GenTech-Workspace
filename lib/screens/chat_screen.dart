@@ -114,6 +114,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   /// Активный исполнитель генерации изображений (для кнопки «стоп»).
   ImagesApiExecutor? _imageExecutor;
+  bool _imageAccepted = false;
 
   /// Фасад генерации: видео-модели идут через него (асинхронные задачи).
   final GenerationService _genService = GenerationService();
@@ -833,6 +834,7 @@ class _ChatScreenState extends State<ChatScreen> {
       prompt: prompt,
     );
     final executor = ImagesApiExecutor(aspectRatio: aspectRatio);
+    _imageAccepted = false;
     _imageExecutor = executor;
     final request = GenerationRequest(
       baseUrl: conn.baseUrl,
@@ -850,6 +852,8 @@ class _ChatScreenState extends State<ChatScreen> {
       await for (final ev in executor.run(request)) {
         if (ev is GenerationDelta) {
           reply.content += ev.content;
+        } else if (ev is GenProgress) {
+          _imageAccepted = true;
         } else if (ev is GenerationFailure) {
           genError = ev.error;
         }
@@ -859,6 +863,11 @@ class _ChatScreenState extends State<ChatScreen> {
       genError = GenErrorMapper.fromException(e);
     }
     _imageExecutor = null;
+    _imageAccepted = false;
+    if (genError == null && reply.content.isEmpty) {
+      // Остановка локального ожидания не отменяет уже отправленный POST.
+      genError = const ImageRequestUncertainError();
+    }
 
     _uiTimer?.cancel();
     _uiTimer = null;
@@ -1559,6 +1568,9 @@ class _ChatScreenState extends State<ChatScreen> {
                       key: ValueKey(m.id),
                       message: m,
                       streaming: live,
+                      imageStatus: live && _imageExecutor != null
+                          ? (_imageAccepted ? 'Ожидаем изображение от провайдера…' : 'Отправляем запрос на генерацию…')
+                          : null,
                       onRegenerate: canRegen ? _regenerate : null,
                     );
                     if (isLast && !_streaming && m.role == 'user') {

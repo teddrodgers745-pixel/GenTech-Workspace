@@ -7,6 +7,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
 import '../models/gen_error.dart';
+import '../models/gen_error_mapper.dart';
 import '../models/generation_schema.dart';
 import '../providers/model_catalog_adapter.dart';
 import '../providers/model_info_resolver.dart';
@@ -99,6 +100,11 @@ class ImagesApiExecutor extends GenerationExecutor {
     _dio = dio;
     final token = CancelToken();
     _cancelToken = token;
+    var accepted = false;
+    var jobId = '';
+    ImageRequestUncertainError uncertain() => ImageRequestUncertainError(
+      details: jobId.isEmpty ? '' : 'ID задачи: $jobId',
+    );
     try {
       final resp = await _requestImage(
         dio,
@@ -113,16 +119,21 @@ class ImagesApiExecutor extends GenerationExecutor {
       final status = resp.statusCode ?? 0;
       final body = resp.data ?? '';
       if (status < 200 || status >= 300) {
-        yield GenerationFailure(_mapError(status, body));
+        yield GenerationFailure(status >= 500 ? uncertain() : _mapError(status, body));
         return;
       }
+      accepted = true;
       _learnWarnings(body, request.model);
       var sources = _extractImageSourcesFromResponse(body);
 
       if (sources.isEmpty) {
         final asyncJobId = _extractAsyncJobId(body);
         if (asyncJobId != null && asyncJobId.isNotEmpty) {
-          yield GenProgress(jobId: asyncJobId, percent: 10);
+          // ID нужен для диагностики; проценты опроса приблизительные.
+          if (RegExp(r'^[a-zA-Z0-9_.:-]{1,160}$').hasMatch(asyncJobId)) {
+            jobId = asyncJobId;
+          }
+          yield GenProgress(jobId: asyncJobId, percent: 0, indeterminate: true);
           await for (final st in _pollMediaStatus(
             dio: dio,
             token: token,
@@ -136,49 +147,44 @@ class ImagesApiExecutor extends GenerationExecutor {
               sources = <String>[url];
               break;
             }
-            yield GenProgress(jobId: asyncJobId, percent: st.percent);
+            yield GenProgress(jobId: asyncJobId, percent: st.percent, indeterminate: true);
           }
         }
       }
 
       if (_cancelled) return;
       if (sources.isEmpty) {
-        yield const GenerationFailure(
-          UnknownGenError(details: 'Провайдер не вернул изображение.'),
-        );
+        yield GenerationFailure(uncertain());
         return;
       }
       final display = await _toDisplayUri(sources.first, request);
       if (_cancelled) return;
       yield GenerationDelta(content: '![изображение]($display)');
     } on GenError catch (g) {
-      if (!_cancelled) yield GenerationFailure(g);
+      if (!_cancelled) {
+        yield GenerationFailure(accepted ? uncertain() : g);
+      }
     } on DioException catch (e) {
       if (_cancelled || e.type == DioExceptionType.cancel) return;
-      final t = e.type;
-      if (t == DioExceptionType.connectionTimeout ||
-          t == DioExceptionType.receiveTimeout ||
-          t == DioExceptionType.sendTimeout) {
-        yield const GenerationFailure(
-          NetworkError(details: 'Провайдер не ответил за 180 секунд.'),
-        );
-      } else {
-        yield GenerationFailure(
-          NetworkError(details: 'Ошибка соединения: ${e.message ?? e}'),
-        );
-      }
+      final mapped = GenErrorMapper.fromException(e);
+      // DNS на начальной отправке: запрос не получил адрес сервера.
+      // После принятия задачи даже DNS при GET не оправдывает новый POST.
+      yield GenerationFailure(!accepted && mapped is DnsError
+          ? mapped
+          : uncertain());
     } on ParameterValidationException catch (e) {
       if (!_cancelled) {
         yield GenerationFailure(BadRequestError(details: e.message));
       }
-    } catch (e) {
+    } catch (_) {
       if (!_cancelled) {
-        yield GenerationFailure(
-          NetworkError(details: 'Ошибка соединения: $e'),
-        );
+        yield GenerationFailure(uncertain());
       }
     } finally {
-      if (identical(_dio, dio)) _dio = null;
+      if (identical(_dio, dio)) {
+        dio.close();
+        _dio = null;
+      }
       if (identical(_cancelToken, token)) _cancelToken = null;
     }
   }

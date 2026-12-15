@@ -13,6 +13,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../app_state.dart';
 import '../catalog/provider_catalog_service.dart';
 import '../storage.dart';
+import '../network/network_diagnostics.dart';
 
 /// Глобальный экземпляр сервиса авторизации Polza AI.
 final PolzaAuthService polzaAuth = PolzaAuthService();
@@ -577,9 +578,14 @@ class PolzaAuthService extends ChangeNotifier {
       return false;
     } catch (e) {
       _isExchanging = false;
-      await _saveDebug(raw: e.toString(), parsed: '', error: 'network');
+      final dns = NetworkDiagnostics.isDnsFailure(e);
+      await _saveDebug(raw: dns ? 'DNS: polza.ai' : e.runtimeType.toString(), parsed: '', error: 'network');
       cancelAuthFlow(
-        error: 'Сетевая ошибка при обмене кода PKCE на токен Polza AI: $e',
+        error: dns
+            ? 'Не удалось определить IP-адрес polza.ai. Проверьте VPN, '
+                'частный DNS и интернет, затем войдите заново.'
+            : 'Не удалось связаться с Polza AI при авторизации. '
+                'Проверьте подключение и попробуйте снова.',
       );
       return false;
     }

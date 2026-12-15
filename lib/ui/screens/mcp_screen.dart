@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app_state.dart';
+import '../../features/workspace/workspace_links.dart';
 import '../../core/storage.dart';
 import '../../models/mcp_server.dart';
 import '../../models/tool.dart';
@@ -221,7 +222,7 @@ class _McpScreenState extends State<McpScreen> {
 
   Widget _buildContent(BuildContext context, Palette p) {
     return Scaffold(
-      appBar: AppBar(title: const Text('MCP-серверы')),
+      appBar: AppBar(leading: WorkspaceLinks.backButton(context), title: const Text('MCP-серверы')),
       body: SafeArea(
         child: Column(
           children: [

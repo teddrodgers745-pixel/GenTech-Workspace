@@ -86,8 +86,12 @@ class MessageView extends StatelessWidget {
               padding:
                   const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               decoration: BoxDecoration(
-                color: p.accent.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(20),
+                color: p.userBg,
+                border: Border.all(color: p.accent.withValues(alpha: .22)),
+                borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(20), topRight: Radius.circular(20),
+                  bottomLeft: Radius.circular(20), bottomRight: Radius.circular(5),
+                ),
               ),
               child: Text(
                 message.content,
@@ -117,6 +121,15 @@ class MessageView extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 8, bottom: 10),
+                child: Row(children: [
+                  Icon(Icons.auto_awesome_outlined, size: 17, color: p.accent),
+                  const SizedBox(width: 7),
+                  Text('GenTech', style: TextStyle(
+                    color: p.accent, fontWeight: FontWeight.w700, fontSize: 13)),
+                ]),
+              ),
               if (message.reasoning.isNotEmpty)
                 _Reasoning(
                   text: message.reasoning,

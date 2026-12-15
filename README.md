@@ -1,4 +1,4 @@
-# GenTech Workspace — Premium Console 0.2.3
+# GenTech Workspace — Premium Console 0.2.5
 
 Flutter-приложение для работы с AI. С главной страницы доступны чаты, выбор модели, галерея, HTTP-инструменты, MCP и история. Стрелка отправляет запрос текстовой модели при наличии подключения. Для медиа параметры и отправка подтверждаются в чате.
 
@@ -16,4 +16,4 @@ Android-проект генерируется в [Build APK](.github/workflows/b
 
 Android ID — `app.gentech.workspace`. Данные GenTech Chat автоматически не переносятся. В текущей версии часть ключей хранится в SharedPreferences. Не публикуйте содержимое настроек.
 
-[Аудит и план развития](docs/FOUNDATION.md) · [Изменения консоли](docs/CONSOLE_0.2.3.md) · [Правила разработки](AGENTS.md)
+[Аудит и план развития](docs/FOUNDATION.md) · [Чат и настройки](docs/CONSOLE_0.2.5.md) · [Правила разработки](AGENTS.md)

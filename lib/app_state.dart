@@ -714,6 +714,14 @@ class ChatStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> rename(Chat chat, String title) async {
+    final value = title.trim();
+    if (value.isEmpty || value == chat.title || !chats.contains(chat)) return;
+    chat.title = value;
+    notifyListeners();
+    await save();
+  }
+
   Future<void> delete(Chat c) async {
     chats.remove(c);
     if (current == c) current = null;

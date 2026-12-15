@@ -1,0 +1,164 @@
+// Copyright (c) 2026 Minkail. All rights reserved.
+
+import '../models/model_info.dart';
+import 'curated_parameter_schemas.dart';
+import 'heuristic_rules.dart';
+import 'model_catalog_adapter.dart';
+import 'openrouter_catalog_adapter.dart';
+import 'polza_catalog_adapter.dart';
+import 'universal_catalog_adapter.dart';
+
+/// Универсальный резолвер сведений о моделях.
+abstract final class ModelInfoResolver {
+  /// Адаптер каталога по идентификатору провайдера.
+  static ModelCatalogAdapter? adapterFor(String providerId) {
+    final id = providerId.trim().toLowerCase();
+    if (id.isEmpty) return null;
+    switch (id) {
+      case 'openrouter':
+        return const OpenRouterCatalogAdapter();
+      case 'polza':
+        return const PolzaCatalogAdapter();
+      default:
+        return UniversalCatalogAdapter(id);
+    }
+  }
+
+  /// Адаптер по провайдеру, определённому из Base URL, либо null.
+  static ModelCatalogAdapter? adapterForBaseUrl(String baseUrl) {
+    final id = ModelCatalogAdapter.providerIdFromBaseUrl(baseUrl);
+    if (id == null) return null;
+    return adapterFor(id);
+  }
+
+  /// Разбирает полный ответ каталога через подходящий адаптер.
+  static List<ModelInfo> parseCatalog(
+    String providerId,
+    Map<String, dynamic> responseBody,
+  ) {
+    final adapter = adapterFor(providerId);
+    if (adapter == null) return const <ModelInfo>[];
+    return <ModelInfo>[
+      for (final m in adapter.parseCatalog(responseBody))
+        _withSchema(enforceHeuristicOverrides(m)),
+    ];
+  }
+
+  /// Сведения об одной модели.
+  ///
+  /// При наличии записи каталога она разбирается адаптером провайдера;
+  /// иначе используется эвристика.
+  static ModelInfo resolveModel(
+    String providerId,
+    String rawModelId, {
+    Map<String, dynamic>? catalogEntry,
+  }) {
+    final id = rawModelId.trim();
+    if (id.isEmpty) {
+      return _withSchema(
+        HeuristicRules.build(rawModelId, providerId: providerId),
+      );
+    }
+    final adapter = adapterFor(providerId);
+    if (adapter != null && catalogEntry != null) {
+      final info = adapter.parseModelEntry(catalogEntry);
+      if (info != null) return _withSchema(enforceHeuristicOverrides(info));
+    }
+    return _withSchema(HeuristicRules.build(id, providerId: providerId));
+  }
+
+  /// Схема каталога имеет приоритет. Для медиа Polza её отсутствие не
+  /// восполняется курированными схемами: параметры модели неизвестны.
+  static ModelInfo _withSchema(ModelInfo info) {
+    if (info.generationSchema != null) return info;
+    if (info.providerId.trim().toLowerCase() == 'polza' &&
+        (info.outputModalities.contains(Modality.image) ||
+            info.outputModalities.contains(Modality.video) ||
+            info.route == GenerationRoute.imageGeneration ||
+            info.route == GenerationRoute.asyncJob)) {
+      return info;
+    }
+    final out = info.outputModalities;
+    final modality = out.contains(Modality.video)
+        ? Modality.video
+        : out.contains(Modality.image)
+            ? Modality.image
+            : Modality.text;
+    final schema = CuratedParameterSchemas.resolve(
+      info.providerId,
+      info.id,
+      modality,
+    );
+    if (schema == null) return info;
+    return info.copyWith(generationSchema: schema);
+  }
+
+  /// Для медиа-моделей Polza маршрут каталога не заменяется эвристикой.
+  /// Для остальных провайдеров сохраняется прежнее поведение.
+  static ModelInfo enforceHeuristicOverrides(ModelInfo info) {
+    if (info.providerId.trim().toLowerCase() == 'polza' &&
+        info.source == CapabilitySource.providerCatalog &&
+        (info.outputModalities.contains(Modality.image) ||
+            info.outputModalities.contains(Modality.video))) {
+      return info;
+    }
+
+    final id = HeuristicRules.normalize(info.id);
+    final heuristicRoute = HeuristicRules.inferRoute(id);
+    if (heuristicRoute == GenerationRoute.imageGeneration) {
+      if (info.route != GenerationRoute.imageGeneration ||
+          !info.outputModalities.contains(Modality.image)) {
+        return info.copyWith(
+          route: GenerationRoute.imageGeneration,
+          outputModalities: const <Modality>{Modality.image},
+        );
+      }
+      return info;
+    }
+    if (heuristicRoute == GenerationRoute.asyncJob) {
+      if (info.route != GenerationRoute.asyncJob ||
+          !info.outputModalities.contains(Modality.video)) {
+        return info.copyWith(
+          route: GenerationRoute.asyncJob,
+          outputModalities: const <Modality>{Modality.video},
+        );
+      }
+    }
+    return info;
+  }
+
+  /// Список моделей из каталога с откатом к эвристике по идентификатору.
+  static List<ModelInfo> resolveCatalogWithFallback(
+    String providerId,
+    Map<String, dynamic> responseBody,
+  ) {
+    final parsed = parseCatalog(providerId, responseBody);
+    if (parsed.isNotEmpty) return parsed;
+
+    final data = responseBody['data'];
+    if (data is! List) return const <ModelInfo>[];
+    final out = <ModelInfo>[];
+    final seen = <String>{};
+    for (final e in data) {
+      String? id;
+      if (e is String) {
+        id = e.trim();
+      } else if (e is Map) {
+        final v = e['id'] ?? e['name'] ?? e['model'];
+        if (v is String && v.trim().isNotEmpty) id = v.trim();
+      }
+      if (id == null || id.isEmpty || !seen.add(id)) continue;
+      out.add(
+        _withSchema(HeuristicRules.build(id, providerId: providerId)),
+      );
+    }
+    return out;
+  }
+
+  /// Индекс разобранного каталога по идентификатору модели.
+  static Map<String, ModelInfo> indexById(List<ModelInfo> models) {
+    return <String, ModelInfo>{
+      for (final m in models) m.id: m,
+    };
+  }
+}

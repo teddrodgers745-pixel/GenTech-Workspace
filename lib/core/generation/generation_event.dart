@@ -1,0 +1,110 @@
+// Copyright (c) 2026 Minkail. All rights reserved.
+
+import '../models/gen_error.dart';
+
+/// Событие генерации, приходящее из [GenerationExecutor] потоковым
+/// образом. Sealed-тип: обработка switch исчерпывающая без default —
+/// новые виды событий добавляются явно.
+sealed class GenerationEvent {
+  const GenerationEvent();
+}
+
+/// Дельта текста и/или размышлений модели. Поля дополняются
+/// накопительно вызывающей стороной.
+class GenerationDelta extends GenerationEvent {
+  final String content;
+  final String reasoning;
+
+  const GenerationDelta({this.content = '', this.reasoning = ''});
+
+  /// Пустая дельта ничего не меняет в интерфейсе.
+  bool get isEmpty => content.isEmpty && reasoning.isEmpty;
+}
+
+/// Модель запросила вызов инструмента: начинается выполнение.
+class ToolCallStarted extends GenerationEvent {
+  final String name;
+  final String arguments;
+
+  const ToolCallStarted({required this.name, this.arguments = ''});
+}
+
+/// Выполнение инструмента завершилось (успешно либо с ошибкой).
+class ToolCallFinished extends GenerationEvent {
+  final String name;
+  final String result;
+  final bool ok;
+
+  const ToolCallFinished({
+    required this.name,
+    required this.ok,
+    this.result = '',
+  });
+}
+
+/// Пришли источники ответа (citations/annotations) — URL, найденные
+/// серверным инструментом провайдера (polza:web_search / polza:web_fetch),
+/// нативной моделью или моделью-инструментом. Список уже дедуплицирован;
+/// порядок сохраняется. Потребитель (чат-сцена) складывает их в
+/// TextPart.sources и показывает в блоке «Источники».
+class SourcesReceived extends GenerationEvent {
+  final List<String> sources;
+
+  const SourcesReceived({required this.sources});
+
+  @override
+  String toString() => 'SourcesReceived(${sources.length})';
+}
+
+/// Генерация завершена ошибкой; текст готов для показа пользователю.
+/// Прилетает последним событием, после него поток закрывается.
+class GenerationFailure extends GenerationEvent {
+  final GenError error;
+
+  /// Идентификатор асинхронной задачи, к которой относится ошибка
+  /// ('' — ошибка не привязана к конкретной задаче).
+  final String jobId;
+
+  const GenerationFailure(this.error, {this.jobId = ''});
+
+  @override
+  String toString() => 'GenerationFailure(${error.code})';
+}
+
+/// Прогресс асинхронной задачи (генерация видео и т.п.): процент 0..100.
+class GenProgress extends GenerationEvent {
+  final String jobId;
+  final double percent;
+
+  /// true — сервер не сообщил числовой прогресс, но задача «в процессе»:
+  /// интерфейс показывает неопределённую индикацию вместо процента.
+  final bool indeterminate;
+
+  /// Диагностика зависшей задачи: последние события исполнителя
+  /// ('create: ...', 'poll N (http=X): ...') и путь JSONL-файла
+  /// с полным журналом. null — диагностика недоступна.
+  final List<String>? debugSnippets;
+  final String? debugLogPath;
+
+  const GenProgress({
+    required this.jobId,
+    required this.percent,
+    this.indeterminate = false,
+    this.debugSnippets,
+    this.debugLogPath,
+  });
+}
+
+/// Асинхронная задача завершена: артефакт готов. Заполнен локальный путь
+/// (файл сохранён через ArtifactMaterializer) либо удалённая ссылка.
+class GenCompleted extends GenerationEvent {
+  final String jobId;
+  final String localPath;
+  final String remoteUrl;
+
+  const GenCompleted({
+    required this.jobId,
+    this.localPath = '',
+    this.remoteUrl = '',
+  });
+}

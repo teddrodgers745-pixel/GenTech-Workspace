@@ -5,6 +5,7 @@ import '../../models.dart';
 import '../../screens/chat_screen.dart';
 import '../../screens/settings_screen.dart';
 import '../../screens/quick_access_sheet.dart';
+import '../../screens/presets_sheet.dart';
 import 'console_home.dart';
 import '../../ui/screens/mcp_screen.dart';
 import '../../ui/screens/tools_screen.dart';
@@ -18,7 +19,7 @@ class WorkspaceScreen extends StatefulWidget {
 
 class _WorkspaceScreenState extends State<WorkspaceScreen> {
   int _index = 0;
-  final _keys = List.generate(4, (_) => GlobalKey<NavigatorState>());
+  final _keys = List.generate(5, (_) => GlobalKey<NavigatorState>());
   final _chatKey = GlobalKey<ChatScreenState>();
   final _prompt = TextEditingController();
   final Set<int> _visited = {0};
@@ -71,14 +72,23 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     });
   }
 
-  void _openModels(BuildContext context) {
+  void _openModels(BuildContext context, {bool showPresets = false}) {
     if (_chatKey.currentState?.workspaceBusy ?? false) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         content: Text('Дождитесь завершения текущего запроса.')));
       return;
     }
+    if (showPresets) {
+      showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        isScrollControlled: true,
+        builder: (_) => const PresetsSheet(),
+      );
+      return;
+    }
     if (settings.currentModelId.isEmpty) {
-      _select(3);
+      _select(4);
       return;
     }
     showModalBottomSheet<void>(context: context, showDragHandle: true,
@@ -107,7 +117,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       body: IndexedStack(index: _index, children: [
-        for (var i = 0; i < 4; i++)
+        for (var i = 0; i < _keys.length; i++)
           if (_visited.contains(i))
             TickerMode(enabled: i == _index, child: NavigatorPopHandler<Object?>(
               enabled: i == _index,
@@ -120,6 +130,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                   0 => _home(),
                   1 => _ChatHistoryScreen(onChat: (chat) => _openChat(chat)),
                   2 => const ArtifactsGalleryScreen(),
+                  3 => const McpScreen(),
                   _ => const SettingsScreen(),
                 })),
             ))
@@ -127,9 +138,19 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       ]),
       bottomNavigationBar: NavigationBarTheme(
         data: Theme.of(context).navigationBarTheme.copyWith(
-          height: 66,
+          height: 68,
+          backgroundColor: settings.palette.bg,
+          indicatorShape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(color: settings.palette.accent.withValues(alpha: .3)),
+          ),
+          iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(
+            color: states.contains(WidgetState.selected)
+                ? settings.palette.accent : settings.palette.muted,
+          )),
           labelTextStyle: WidgetStateProperty.resolveWith((states) => TextStyle(
-            fontSize: 11, fontWeight: states.contains(WidgetState.selected)
+            color: states.contains(WidgetState.selected) ? settings.palette.accent : settings.palette.muted,
+            fontSize: 10, fontWeight: states.contains(WidgetState.selected)
                 ? FontWeight.w700 : FontWeight.w500)),
         ),
         child: NavigationBar(
@@ -142,7 +163,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded), label: 'Главная'),
           NavigationDestination(icon: Icon(Icons.chat_bubble_outline), label: 'Чаты'),
           NavigationDestination(icon: Icon(Icons.photo_library_outlined), label: 'Галерея'),
-          NavigationDestination(icon: Icon(Icons.tune_rounded), label: 'Настройки'),
+          NavigationDestination(icon: Icon(Icons.extension_outlined), label: 'MCP'),
+          NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'Настройки'),
         ],
       )),
     );
@@ -155,9 +177,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     onModels: () => _openModels(context),
     onGallery: () => _select(2),
     onTools: () => _openHomePage(const ToolsScreen()),
-    onConnectors: () => _openHomePage(const McpScreen()),
+    onPresets: () => _openModels(context, showPresets: true),
     onHistory: () => _showTabRoot(1),
-    onSettings: () => _select(3),
+    onSettings: () => _select(4),
     onChat: (chat) => _openChat(chat),
   ));
 }

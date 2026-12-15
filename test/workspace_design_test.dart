@@ -4,7 +4,8 @@ import 'package:gentech_workspace/features/workspace/workspace_screen.dart';
 import 'package:gentech_workspace/theme.dart';
 
 void main() {
-  testWidgets('workspace displays real navigation on a narrow phone', (tester) async {
+  testWidgets('workspace displays real navigation on a narrow phone',
+      (tester) async {
     await tester.binding.setSurfaceSize(const Size(360, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(MaterialApp(
@@ -30,5 +31,33 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Пока нет диалогов'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Console templates keep the topic and wait for explicit send',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MaterialApp(
+      theme: buildTheme(palettes.first),
+      home: const WorkspaceScreen(),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationDestination), findsNWidgets(5));
+    expect(find.text('Workspace'), findsOneWidget);
+    final field = find.byKey(const Key('workspace-prompt'));
+    await tester.enterText(field, 'Космос');
+    await tester.tap(find.text('Исследовать тему'));
+    await tester.pumpAndSettle();
+    final controller = tester.widget<TextField>(field).controller!;
+    expect(controller.text, startsWith('Исследуй'));
+    expect(controller.text, endsWith('Космос'));
+    await tester.tap(find.text('Создать документ'));
+    await tester.pumpAndSettle();
+    expect(controller.text, startsWith('Подготовь документ'));
+    expect(controller.text, isNot(contains('Исследуй')));
+    expect(controller.text, endsWith('Космос'));
+    expect(
+        tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+        0);
   });
 }

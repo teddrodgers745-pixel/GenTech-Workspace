@@ -12,7 +12,7 @@ void main() {
       home: const WorkspaceScreen(),
     ));
     await tester.pumpAndSettle();
-    expect(find.text('GenTech Workspace'), findsOneWidget);
+    expect(find.text('GenTech'), findsOneWidget);
     expect(find.byType(NavigationBar), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.tap(find.text('Чаты'));

@@ -44,7 +44,7 @@ void main() {
 
     final r = entry.reasoning;
     expect(r, isNotNull);
-    expect(r!.levels, <String>['max', 'high', 'low', 'none']);
+    expect(r!.levels, <String>['off', 'low', 'high', 'max']);
     expect(r.defaultEffort, 'high');
     expect(r.mandatory, isFalse);
     expect(entry.reasoningUnknown, isFalse);
@@ -168,7 +168,7 @@ void main() {
   test('битая запись не роняет разбор остальных (parseCatalogResponse)', () {
     final body = '{"data": ['
         '{"id": "a/one"},'
-        '"not-a-map",'
+        '42,'
         '{"no_id": true},'
         '{"id": "b/two", "type": "image"}'
         ']}';

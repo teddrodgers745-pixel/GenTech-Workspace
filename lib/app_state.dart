@@ -59,6 +59,15 @@ EffectiveConfig effectiveConfig() {
   final polzaUrl = PolzaAuthService.polzaBaseUrl;
 
   final pr = presets.active;
+  // Explicit manual profile must not inherit OAuth credentials or endpoint.
+  if (pr != null && pr.providerId == 'manual') {
+    return EffectiveConfig(
+      baseUrl: pr.baseUrl.trim(), apiKey: pr.apiKey.trim(),
+      model: pr.model.trim(), systemPrompt: pr.systemPrompt,
+      stream: pr.stream, temperature: pr.temperature,
+    );
+  }
+
   // Фикс 401 (часть 2): при активной сессии Polza AI живой OAuth-токен
   // (polzaAuth.accessToken) имеет приоритет над settings.apiKey и ключом
   // пресета — иначе запросы уходили с устаревшим ключом из настроек либо

@@ -134,10 +134,15 @@ class _ConnectionModelsPanelState extends State<ConnectionModelsPanel> {
   }
 
   /// Сохраняем модель вместе с адресом и ключом её подключения.
-  void _pickModel(String v) {
+  Future<void> _pickModel(String v) async {
     final base = _base;
     final key = _key;
     if (base.isEmpty || key.isEmpty) return;
+    // Leave the manual profile intact when an OAuth model is selected.
+    if (presets.active?.providerId == 'manual') {
+      await presets.clearActive();
+      if (!mounted) return;
+    }
     settings.setConnection(
       url: base,
       key: key,
@@ -152,7 +157,8 @@ class _ConnectionModelsPanelState extends State<ConnectionModelsPanel> {
       listenable: settings,
       builder: (context, _) {
         final p = settings.palette;
-        final current = settings.model.trim();
+        final current = presets.active?.providerId == 'manual'
+            ? '' : settings.model.trim();
         final dropdownValue = _models.contains(current) ? current : null;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,

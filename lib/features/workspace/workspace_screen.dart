@@ -1,181 +1,172 @@
 // Copyright (c) 2026 Minkail. All rights reserved.
 import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
-
 import '../../app_state.dart';
+import '../../models.dart';
 import '../../screens/chat_screen.dart';
 import '../../screens/settings_screen.dart';
-import '../../theme.dart';
 import '../../ui/screens/mcp_screen.dart';
 import '../../ui/screens/tools_screen.dart';
 import '../../widgets/theme_toggle_action.dart';
 import '../gallery/artifacts_gallery_screen.dart';
 
-class WorkspaceScreen extends StatelessWidget {
+class WorkspaceScreen extends StatefulWidget {
   const WorkspaceScreen({super.key});
+  @override
+  State<WorkspaceScreen> createState() => _WorkspaceScreenState();
+}
 
-  void _open(BuildContext context, Widget screen) {
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
+class _WorkspaceScreenState extends State<WorkspaceScreen> {
+  int _index = 0;
+  final _keys = List.generate(4, (_) => GlobalKey<NavigatorState>());
+  final _chatKey = GlobalKey<ChatScreenState>();
+  final _prompt = TextEditingController();
+  final Set<int> _visited = {0};
+
+  @override
+  void dispose() {
+    _prompt.dispose();
+    super.dispose();
   }
 
-  void _newChat(BuildContext context) {
-    store.startNew();
-    _open(context, const ChatScreen());
+  void _select(int index) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() { _index = index; _visited.add(index); });
+  }
+
+  void _openChat(Chat? chat, {String draft = ''}) {
+    final existing = _chatKey.currentState;
+    if (existing != null) {
+      if (!existing.openFromWorkspace(chat, draft)) {
+        _select(1);
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Дождитесь завершения текущего ответа.')));
+        return;
+      }
+      _keys[1].currentState?.popUntil((route) => route.settings.name == 'workspace-chat' || route.isFirst);
+      _select(1);
+      _prompt.clear();
+      return;
+    }
+    if (chat == null) { store.startNew(); } else { store.open(chat); }
+    _select(1);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _chatKey.currentState != null) return;
+      _keys[1].currentState?.push(MaterialPageRoute<void>(
+        settings: const RouteSettings(name: 'workspace-chat'),
+        builder: (_) => ChatScreen(key: _chatKey, initialDraft: draft),
+      ));
+    });
+    _prompt.clear();
+  }
+
+  void _showTabRoot(int index) {
+    _select(index);
+    if (index == 1 && (_chatKey.currentState?.workspaceBusy ?? false)) return;
+    _keys[index].currentState?.popUntil((r) => r.isFirst);
+  }
+
+  void _openHomePage(Widget page) {
+    _keys[0].currentState?.push(MaterialPageRoute<void>(builder: (_) => page));
   }
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: Listenable.merge([store, settings, presets]),
-      builder: (context, _) {
-        final p = settings.palette;
-        final model = settings.currentModelId;
-        final recent = store.chats.take(3).toList();
-        return Scaffold(
-          appBar: AppBar(
-            title: Row(children: [
-              SizedBox(width: 28, height: 34,
-                child: CustomPaint(painter: _HelixPainter(p.accent))),
-              const SizedBox(width: 10),
-              const Expanded(child: Text('GenTech Workspace',
-                overflow: TextOverflow.ellipsis)),
-            ]),
-            actions: const [ThemeToggleAction()],
-          ),
-          bottomNavigationBar: NavigationBar(
-            selectedIndex: 0,
-            onDestinationSelected: (i) {
-              if (i == 1) _open(context, const _ChatHistoryScreen());
-              if (i == 2) _open(context, const ArtifactsGalleryScreen());
-              if (i == 3) _open(context, const SettingsScreen());
-            },
-            destinations: const [
-              NavigationDestination(icon: Icon(Icons.home_outlined),
-                selectedIcon: Icon(Icons.home_rounded), label: 'Главная'),
-              NavigationDestination(icon: Icon(Icons.chat_bubble_outline), label: 'Чаты'),
-              NavigationDestination(icon: Icon(Icons.photo_library_outlined), label: 'Галерея'),
-              NavigationDestination(icon: Icon(Icons.tune_rounded), label: 'Настройки'),
-            ],
-          ),
-          body: SafeArea(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
-              children: [
-                _hero(context, p),
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  onPressed: () => _open(context, const SettingsScreen()),
-                  icon: const Icon(Icons.layers_outlined, size: 18),
-                  label: Text(
-                    model.isEmpty ? 'Подключить модель' : model,
-                    maxLines: 1, overflow: TextOverflow.ellipsis),
-                ),
-                const SizedBox(height: 22),
-                Text('Быстрый доступ', style: Theme.of(context).textTheme.titleMedium),
-                const SizedBox(height: 10),
-                LayoutBuilder(builder: (context, constraints) {
-                  final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-                  final columns = constraints.maxWidth >= 330 && scale <= 1.2 ? 3 : 2;
-                  final width = (constraints.maxWidth - (columns - 1) * 8) / columns;
-                  return Wrap(spacing: 8, runSpacing: 8, children: [
-                    _action(p, width, Icons.chat_bubble_outline, 'Новый чат',
-                      () => _newChat(context), primary: true),
-                    _action(p, width, Icons.history, 'История',
-                      () => _open(context, const _ChatHistoryScreen())),
-                    _action(p, width, Icons.photo_library_outlined, 'Медиа',
-                      () => _open(context, const ArtifactsGalleryScreen())),
-                    _action(p, width, Icons.build_outlined, 'Инструменты',
-                      () => _open(context, const ToolsScreen())),
-                    _action(p, width, Icons.extension_outlined, 'Коннекторы',
-                      () => _open(context, const McpScreen())),
-                    _action(p, width, Icons.tune_rounded, 'Модели',
-                      () => _open(context, const SettingsScreen())),
-                  ]);
-                }),
-                const SizedBox(height: 24),
-                Row(children: [
-                  Expanded(child: Text('Продолжить работу',
-                    style: Theme.of(context).textTheme.titleMedium)),
-                  TextButton(onPressed: () => _open(context, const _ChatHistoryScreen()),
-                    child: const Text('Все чаты')),
-                ]),
-                if (recent.isEmpty)
-                  Padding(padding: const EdgeInsets.symmetric(vertical: 12),
-                    child: Text('Здесь появятся ваши недавние диалоги.',
-                      style: TextStyle(color: p.muted)))
-                else
-                  for (final chat in recent)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Card(child: ListTile(
-                        leading: Icon(Icons.chat_outlined, color: p.accent),
-                        title: Text(chat.title, maxLines: 1,
-                          overflow: TextOverflow.ellipsis),
-                        subtitle: Text('Сообщений: ${chat.messages.length}'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () {
-                          store.open(chat);
-                          _open(context, const ChatScreen());
-                        },
-                      )),
-                    ),
-              ],
-            ),
-          ),
-        );
-      },
+    return Scaffold(
+      body: IndexedStack(index: _index, children: [
+        for (var i = 0; i < 4; i++)
+          if (_visited.contains(i))
+            TickerMode(enabled: i == _index, child: NavigatorPopHandler<Object?>(
+              enabled: i == _index,
+              onPopWithResult: (result) {
+                if (i == 1 && (_chatKey.currentState?.workspaceBusy ?? false)) return;
+                _keys[i].currentState?.maybePop(result);
+              },
+              child: Navigator(key: _keys[i], onGenerateRoute: (_) =>
+                MaterialPageRoute<void>(builder: (_) => switch (i) {
+                  0 => _home(),
+                  1 => _ChatHistoryScreen(onChat: (chat) => _openChat(chat)),
+                  2 => const ArtifactsGalleryScreen(),
+                  _ => const SettingsScreen(),
+                })),
+            ))
+          else const SizedBox.shrink(),
+      ]),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _index,
+        onDestinationSelected: (i) {
+          if (i == _index) { _showTabRoot(i); }
+          else { _select(i); }
+        },
+        destinations: const [
+          NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded), label: 'Главная'),
+          NavigationDestination(icon: Icon(Icons.chat_bubble_outline), label: 'Чаты'),
+          NavigationDestination(icon: Icon(Icons.photo_library_outlined), label: 'Галерея'),
+          NavigationDestination(icon: Icon(Icons.tune_rounded), label: 'Настройки'),
+        ],
+      ),
     );
   }
 
-  Widget _hero(BuildContext context, Palette p) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(20),
-      child: Stack(children: [
-        Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(
-          gradient: LinearGradient(colors: [p.surface, p.card],
-            begin: Alignment.topLeft, end: Alignment.bottomRight),
-          border: Border.all(color: p.border),
-          borderRadius: BorderRadius.circular(20),
-        ))),
-        Positioned(right: -14, top: 4, bottom: 0, width: 132,
-          child: IgnorePointer(child: Opacity(opacity: 0.28,
-            child: CustomPaint(painter: _HelixPainter(p.accent))))),
-        Padding(padding: const EdgeInsets.all(20), child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _home() => ListenableBuilder(
+    listenable: Listenable.merge([store, settings, presets]),
+    builder: (context, _) {
+      final p = settings.palette;
+      final model = settings.currentModelId;
+      return Scaffold(
+        appBar: AppBar(title: Row(children: [
+          SizedBox(width: 23, height: 30, child: CustomPaint(painter: _HelixPainter(p.accent))),
+          const SizedBox(width: 10), const Text('GenTech'),
+        ]), actions: const [ThemeToggleAction()]),
+        body: SafeArea(child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
           children: [
-            Text('ВАШ AI WORKSPACE', style: TextStyle(color: p.accent,
-              fontSize: 11, letterSpacing: 1.7, fontWeight: FontWeight.w600)),
-            const SizedBox(height: 14),
-            Text('Что будем\nделать сегодня?', style: Theme.of(context)
-              .textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
-            const SizedBox(height: 10),
-            Text('Единое пространство для интеллектуальной работы.',
-              style: TextStyle(color: p.muted)),
-            const SizedBox(height: 18),
-            FilledButton.icon(onPressed: () => _newChat(context),
-              icon: const Icon(Icons.add_rounded), label: const Text('Новый чат')),
+            Text('Ваше рабочее пространство', style: TextStyle(color: p.muted, fontSize: 13)),
+            const SizedBox(height: 6),
+            Text('Чем займёмся сегодня?', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 16),
+            Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(
+              color: p.card, borderRadius: BorderRadius.circular(18), border: Border.all(color: p.border)),
+              child: Column(children: [
+                TextField(controller: _prompt, minLines: 2, maxLines: 4,
+                  decoration: const InputDecoration(hintText: 'Спросите AI или опишите задачу...', border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, filled: false)),
+                const SizedBox(height: 8),
+                Row(children: [
+                  Icon(Icons.layers_outlined, color: p.accent, size: 18), const SizedBox(width: 6),
+                  Expanded(child: TextButton(onPressed: () => _select(3), child: Align(alignment: Alignment.centerLeft, child: Text(model.isEmpty ? 'Подключить модель' : model, maxLines: 1, overflow: TextOverflow.ellipsis)))),
+                  IconButton.filled(tooltip: 'Открыть запрос в чате', onPressed: () => _openChat(null, draft: _prompt.text.trim()), icon: const Icon(Icons.arrow_upward)),
+                ]),
+              ])),
+            const SizedBox(height: 16),
+            LayoutBuilder(builder: (context, constraints) {
+              final width = (constraints.maxWidth - 8) / 2;
+              return Wrap(spacing: 8, runSpacing: 8, children: [
+                _action(width, Icons.add_comment_outlined, 'Новый диалог', () => _openChat(null)),
+                _action(width, Icons.photo_library_outlined, 'Медиа', () => _select(2)),
+                _action(width, Icons.build_outlined, 'Инструменты', () => _openHomePage(const ToolsScreen())),
+                _action(width, Icons.extension_outlined, 'Коннекторы', () => _openHomePage(const McpScreen())),
+              ]);
+            }),
+            const SizedBox(height: 20),
+            Row(children: [Expanded(child: Text('Недавние диалоги', style: Theme.of(context).textTheme.titleMedium)),
+              TextButton(onPressed: () => _showTabRoot(1), child: const Text('Все'))]),
+            if (store.chats.isEmpty) Text('Здесь появятся ваши диалоги.', style: TextStyle(color: p.muted)),
+            for (final chat in store.chats.take(5))
+              ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.chat_bubble_outline, color: p.accent),
+                title: Text(chat.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                subtitle: Text('Сообщений: ${chat.messages.length}'), trailing: const Icon(Icons.chevron_right), onTap: () => _openChat(chat)),
           ],
         )),
-      ]),
-    );
-  }
+      );
+    });
 
-  Widget _action(Palette p, double width, IconData icon, String title,
-      VoidCallback onTap, {bool primary = false}) {
+  Widget _action(double width, IconData icon, String label, VoidCallback onTap) {
+    final p = settings.palette;
     return SizedBox(width: width, child: Material(
-      color: primary ? Color.alphaBlend(p.accent.withValues(alpha: 0.10), p.card) : p.card,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15),
-        side: BorderSide(color: primary ? p.accent : p.border)),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(onTap: onTap, child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 5),
-        child: Column(children: [
-          Icon(icon, color: p.accent, size: 25),
-          const SizedBox(height: 10),
-          Text(title, textAlign: TextAlign.center,
-            style: TextStyle(color: p.text, fontSize: 12, fontWeight: FontWeight.w500)),
-        ]),
+      color: p.card, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: p.border)),
+      clipBehavior: Clip.antiAlias, child: InkWell(onTap: onTap, child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+        child: Row(children: [Icon(icon, color: p.accent, size: 20), const SizedBox(width: 8), Expanded(child: Text(label, style: const TextStyle(fontSize: 13)))]),
       )),
     ));
   }
@@ -217,7 +208,8 @@ class _HelixPainter extends CustomPainter {
 
 /// Full history accessible from the workspace without opening an empty chat.
 class _ChatHistoryScreen extends StatelessWidget {
-  const _ChatHistoryScreen();
+  const _ChatHistoryScreen({required this.onChat});
+  final void Function(Chat?) onChat;
 
   @override
   Widget build(BuildContext context) {
@@ -225,11 +217,7 @@ class _ChatHistoryScreen extends StatelessWidget {
       appBar: AppBar(title: const Text('Чаты')),
       floatingActionButton: FloatingActionButton(
         tooltip: 'Новый чат',
-        onPressed: () {
-          store.startNew();
-          Navigator.of(context).push(MaterialPageRoute<void>(
-            builder: (_) => const ChatScreen()));
-        },
+        onPressed: () => onChat(null),
         child: const Icon(Icons.add),
       ),
       body: ListenableBuilder(
@@ -249,11 +237,7 @@ class _ChatHistoryScreen extends StatelessWidget {
                 title: Text(chat.title, maxLines: 2, overflow: TextOverflow.ellipsis),
                 subtitle: Text('Сообщений: ${chat.messages.length}'),
                 trailing: const Icon(Icons.chevron_right),
-                onTap: () {
-                  store.open(chat);
-                  Navigator.of(context).push(MaterialPageRoute<void>(
-                    builder: (_) => const ChatScreen()));
-                },
+                onTap: () => onChat(chat),
               ));
             },
           );

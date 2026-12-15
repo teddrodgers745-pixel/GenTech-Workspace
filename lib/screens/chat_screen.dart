@@ -70,13 +70,14 @@ class _RetryConn {
 }
 
 class ChatScreen extends StatefulWidget {
-  const ChatScreen({super.key});
+  const ChatScreen({super.key, this.initialDraft = ''});
+  final String initialDraft;
 
   @override
-  State<ChatScreen> createState() => _ChatScreenState();
+  State<ChatScreen> createState() => ChatScreenState();
 }
 
-class _ChatScreenState extends State<ChatScreen> {
+class ChatScreenState extends State<ChatScreen> {
   final TextEditingController _input = TextEditingController();
   final ScrollController _scroll = ScrollController();
   final ChatService _chatService = ChatService();
@@ -201,6 +202,7 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void initState() {
     super.initState();
+    _input.text = widget.initialDraft;
     // Умный автоскролл: следим, находится ли пользователь у нижнего края.
     _scroll.addListener(_onScroll);
     // Восстановление незавершённых видео-задач после перезапуска приложения.
@@ -441,6 +443,16 @@ class _ChatScreenState extends State<ChatScreen> {
         _scroll.jumpTo(_scroll.position.maxScrollExtent);
       }
     });
+  }
+
+  bool get workspaceBusy => _streaming || _attachments.isNotEmpty;
+
+  bool openFromWorkspace(Chat? chat, String draft) {
+    if (_streaming || _attachments.isNotEmpty) return false;
+    if (chat == null) { store.startNew(); } else { store.open(chat); }
+    _input.text = draft;
+    _opened();
+    return true;
   }
 
   void _opened() {
@@ -691,6 +703,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final url = cfg.baseUrl.trim().toLowerCase();
     final key = cfg.apiKey.trim();
     final pr = presets.active;
+    if (pr != null && pr.providerId == 'manual') return 'preset:${pr.id}';
     if (url.contains('polza.ai')) return 'polza';
     if (pr != null &&
         pr.id != PresetStore.defaultPresetId &&

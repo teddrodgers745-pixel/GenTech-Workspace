@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
 import '../app_state.dart';
+import '../models.dart';
 // ignore: unused_import
 import '../core/auth/polza_auth_service.dart';
 // ignore: unused_import
@@ -22,8 +23,7 @@ import '../core/catalog/provider_catalog_service.dart';
 /// «Активное подключение», ни дублирующей кнопки для OAuth-сессий.
 /// Загрузка моделей использует исключительно введённые здесь адрес и
 /// ключ; после успешной загрузки список моделей остаётся под секцией
-/// и не исчезает. Выбор модели сохраняется в настройки
-/// (и синхронизируется в пресет).
+/// и не исчезает. Подключение сохраняется отдельным профилем только по кнопке.
 class GlobalConnectionSection extends StatefulWidget {
   const GlobalConnectionSection({super.key});
 
@@ -40,41 +40,70 @@ class _GlobalConnectionSectionState extends State<GlobalConnectionSection> {
   bool _loadingModels = false;
   String? _modelsError;
   List<String> _models = const <String>[];
-  Timer? _debounce;
+  bool _saving = false;
 
   @override
   void initState() {
     super.initState();
-    // Если в настройках лежит адрес/ключ OAuth-провайдера, в ручные поля
-    // их не подставляем: секция предназначена для сторонних API.
-    final storedBase = settings.baseUrl.trim();
-    final isOAuthUrl =
-        storedBase.contains('polza.ai') || storedBase.contains('routerai.ru');
-    _url = TextEditingController(text: isOAuthUrl ? '' : storedBase);
-    _key = TextEditingController(text: isOAuthUrl ? '' : settings.apiKey);
-    _model = TextEditingController(text: settings.model);
+    _url = TextEditingController();
+    _key = TextEditingController();
+    _model = TextEditingController();
   }
 
   @override
   void dispose() {
-    _debounce?.cancel();
     _url.dispose();
     _key.dispose();
     _model.dispose();
     super.dispose();
   }
 
-  /// Сохраняем с небольшой задержкой, чтобы не писать в хранилище
-  /// на каждом нажатии клавиши.
-  void _changed() {
-    _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 500), () {
-      settings.setConnection(
-        key: _key.text,
-        url: _url.text,
-        mdl: _model.text,
-      );
+  void _connectionChanged() {
+    setState(() {
+      _models = const <String>[];
+      _modelsError = null;
+      _model.clear();
     });
+  }
+
+  Uri? _validatedBase() {
+    final uri = Uri.tryParse(_url.text.trim().replaceAll(RegExp(r'/+$'), ''));
+    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty || uri.hasQuery || uri.hasFragment) {
+      _snack('Укажите корректный HTTPS Base URL без логина и параметров');
+      return null;
+    }
+    return uri;
+  }
+
+  Future<void> _save() async {
+    if (_saving || _loadingModels) return;
+    final base = _validatedBase();
+    if (base == null) return;
+    final key = _key.text.trim();
+    final model = _model.text.trim();
+    if (key.isEmpty || model.isEmpty) {
+      _snack('Введите API-ключ и ID модели');
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      final preset = Preset(id: newId(), name: '${base.host} · $model',
+        providerId: 'manual', baseUrl: base.toString(), apiKey: key, model: model);
+      await presets.upsert(preset);
+      await presets.setActive(preset.id);
+      unawaited(providerCatalog.sync(CatalogConnection(
+        id: 'preset:${preset.id}', baseUrl: preset.baseUrl, apiKey: key), force: true));
+      if (!mounted) return;
+      _url.clear();
+      _key.clear();
+      _connectionChanged();
+      _snack('Подключение сохранено в профилях и выбрано');
+    } catch (_) {
+      if (mounted) _snack('Не удалось сохранить подключение');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   void _snack(String text) {
@@ -86,24 +115,15 @@ class _GlobalConnectionSectionState extends State<GlobalConnectionSection> {
   /// GET {Base URL}/models по ВВЕДЁННЫМ здесь адресу и ключу.
   Future<void> _loadModels() async {
     if (_loadingModels) return;
-    final base = _url.text.trim().replaceAll(RegExp(r'/+$'), '');
+    final uri = _validatedBase();
+    if (uri == null) return;
+    final base = uri.toString();
     final key = _key.text.trim();
-    if (base.isEmpty ||
-        !(base.startsWith('http://') || base.startsWith('https://'))) {
-      _snack('Base URL должен начинаться с http:// или https://');
-      return;
-    }
     if (key.isEmpty) {
       _snack('Введите API-ключ');
       return;
     }
-    setState(() => _loadingModels = true);
-    // Параллельно обновляем каталог моделей этого подключения
-    // (возможности и цены), не задерживая загрузку списка.
-    unawaited(providerCatalog.sync(
-      CatalogConnection(id: 'global', baseUrl: base, apiKey: key),
-      force: true,
-    ));
+    setState(() { _loadingModels = true; _modelsError = null; _models = const <String>[]; });
     try {
       final resp = await http
           .get(
@@ -194,7 +214,8 @@ class _GlobalConnectionSectionState extends State<GlobalConnectionSection> {
               autocorrect: false,
               keyboardType: TextInputType.url,
               cursorColor: p.accent,
-              onChanged: (_) => _changed(),
+              enabled: !_loadingModels && !_saving,
+              onChanged: (_) => _connectionChanged(),
               decoration: const InputDecoration(
                 labelText: 'Base URL',
                 hintText: 'https://api.example.com/v1',
@@ -207,7 +228,8 @@ class _GlobalConnectionSectionState extends State<GlobalConnectionSection> {
               autocorrect: false,
               enableSuggestions: false,
               cursorColor: p.accent,
-              onChanged: (_) => _changed(),
+              enabled: !_loadingModels && !_saving,
+              onChanged: (_) => _connectionChanged(),
               decoration: InputDecoration(
                 labelText: 'API-ключ',
                 suffixIcon: IconButton(
@@ -224,7 +246,8 @@ class _GlobalConnectionSectionState extends State<GlobalConnectionSection> {
               controller: _model,
               autocorrect: false,
               cursorColor: p.accent,
-              onChanged: (_) => _changed(),
+              enabled: !_loadingModels && !_saving,
+              onChanged: (_) => setState(() {}),
               decoration: const InputDecoration(
                 labelText: 'Модель',
                 hintText: 'ID модели',
@@ -232,7 +255,7 @@ class _GlobalConnectionSectionState extends State<GlobalConnectionSection> {
             ),
             const SizedBox(height: 8),
             OutlinedButton.icon(
-              onPressed: _loadingModels ? null : _loadModels,
+              onPressed: _loadingModels || _saving ? null : _loadModels,
               style: OutlinedButton.styleFrom(
                 side: BorderSide(
                   color: p.accent.withValues(alpha: 0.6),
@@ -276,16 +299,18 @@ class _GlobalConnectionSectionState extends State<GlobalConnectionSection> {
                       ),
                     ),
                 ],
-                onChanged: (v) {
+                onChanged: _saving || _loadingModels ? null : (v) {
                   if (v == null) return;
                   _model.text = v;
                   _model.selection =
                       TextSelection.collapsed(offset: v.length);
-                  _changed();
                   setState(() {});
                 },
               ),
             ],
+            const SizedBox(height: 8),
+            FilledButton.icon(onPressed: _saving || _loadingModels ? null : _save,
+              icon: const Icon(Icons.save_outlined), label: const Text('Сохранить подключение')),
           ],
         );
       },

@@ -575,18 +575,20 @@ class _LiveScreenState extends State<LiveScreen>
   // ---------- интерфейс ----------
 
   @override
-  Widget build(BuildContext context) {
-    const bgTop = Color(0xFF26221F);
-    const bgMid = Color(0xFF1B1A19);
-    const bgBottom = Color(0xFF141312);
-    const cardBg = Color(0xFF242321);
-    const border = Color(0xFF3A3733);
-    const accent = Color(0xFFD99A6C);
-    const text = Color(0xFFF5F0EB);
-    const muted = Color(0xFFA8A096);
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: settings,
+    builder: (context, _) => _buildContent(context, settings.palette),
+  );
+
+  Widget _buildContent(BuildContext context, Palette p) {
+    final accent = p.accent;
+    final text = p.text;
+    final cardBg = p.card;
+    final border = p.border;
+    final muted = p.muted;
 
     return Scaffold(
-      backgroundColor: bgMid,
+      backgroundColor: p.bg,
       extendBodyBehindAppBar: true,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
@@ -595,7 +597,7 @@ class _LiveScreenState extends State<LiveScreen>
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.auto_awesome, size: 18, color: accent),
+            Icon(Icons.auto_awesome, size: 18, color: accent),
             const SizedBox(width: 8),
             Text(
               'Live-режим',
@@ -612,11 +614,11 @@ class _LiveScreenState extends State<LiveScreen>
       body: Container(
         width: double.infinity,
         height: double.infinity,
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [bgTop, bgMid, bgBottom],
+            colors: [p.surface, p.bg, p.bg],
           ),
         ),
         child: SafeArea(
@@ -630,7 +632,7 @@ class _LiveScreenState extends State<LiveScreen>
                   children: [
                     const SizedBox(height: 12),
                     _pulseSection(accent, text, muted, cardBg, border),
-                    if (!_running) _startArea(cardBg, border, accent, muted),
+                    if (!_running) _startArea(p),
                     _bottomControls(cardBg, border, accent, text),
                   ],
                 ),
@@ -750,12 +752,11 @@ class _LiveScreenState extends State<LiveScreen>
     );
   }
 
-  Widget _startArea(
-    Color cardBg,
-    Color border,
-    Color accent,
-    Color muted,
-  ) {
+  Widget _startArea(Palette p) {
+    final cardBg = p.card;
+    final border = p.border;
+    final accent = p.accent;
+    final muted = p.muted;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 16),
       child: Column(
@@ -775,12 +776,12 @@ class _LiveScreenState extends State<LiveScreen>
                 autocorrect: false,
                 enableSuggestions: false,
                 cursorColor: accent,
-                style: const TextStyle(color: Color(0xFFF5F0EB), fontSize: 15),
+                style: TextStyle(color: p.text, fontSize: 15),
                 decoration: InputDecoration(
                   labelText: 'API-ключ',
                   hintText: 'Введите ключ',
                   labelStyle: TextStyle(color: muted),
-                  hintStyle: TextStyle(color: muted.withValues(alpha: 0.6)),
+                  hintStyle: TextStyle(color: muted),
                   prefixIcon: Icon(Icons.key_rounded, color: accent, size: 20),
                   suffixIcon: IconButton(
                     tooltip: _obscureKey ? 'Показать ключ' : 'Скрыть ключ',
@@ -795,7 +796,7 @@ class _LiveScreenState extends State<LiveScreen>
                         setState(() => _obscureKey = !_obscureKey),
                   ),
                   filled: true,
-                  fillColor: const Color(0xFF1B1A19),
+                  fillColor: p.surface,
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(18),
                     borderSide: BorderSide(color: border),
@@ -833,12 +834,12 @@ class _LiveScreenState extends State<LiveScreen>
                   settings.bodyFont,
                   size: 16,
                   weight: FontWeight.w600,
-                  color: const Color(0xFF1B1A19),
+                  color: p.onAccent,
                 ),
               ),
               style: ElevatedButton.styleFrom(
                 backgroundColor: accent,
-                foregroundColor: const Color(0xFF1B1A19),
+                foregroundColor: p.onAccent,
                 elevation: 0,
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(

@@ -48,7 +48,7 @@ class _ArtifactsGalleryScreenState extends State<ArtifactsGalleryScreen> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: ArtifactRepository.instance,
+      listenable: Listenable.merge([settings, ArtifactRepository.instance]),
       builder: (context, _) {
         final p = settings.palette;
         final items = _items();

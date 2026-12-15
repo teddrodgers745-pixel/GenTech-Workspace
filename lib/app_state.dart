@@ -422,7 +422,9 @@ class AppSettings extends ChangeNotifier {
     baseUrl = p.getString('baseUrl') ?? baseUrl;
     model = p.getString('model') ?? model;
     systemPrompt = p.getString('systemPrompt') ?? systemPrompt;
-    paletteId = p.getString('paletteId') ?? paletteId;
+    final savedPalette = p.getString('paletteId');
+    paletteId = palettes.firstWhere((x) => x.id == savedPalette,
+        orElse: () => palettes.first).id;
     bodyFont = p.getString('bodyFont') ?? bodyFont;
     codeFont = p.getString('codeFont') ?? codeFont;
     lineHeight = p.getDouble('lineHeight') ?? lineHeight;
@@ -469,7 +471,6 @@ class AppSettings extends ChangeNotifier {
     await p.setString('baseUrl', baseUrl);
     await p.setString('model', model);
     await p.setString('systemPrompt', systemPrompt);
-    await p.setString('paletteId', paletteId);
     await p.setString('bodyFont', bodyFont);
     await p.setString('codeFont', codeFont);
     await p.setDouble('lineHeight', lineHeight);
@@ -526,8 +527,9 @@ class AppSettings extends ChangeNotifier {
   }
 
   void setPalette(String id) {
+    if (id == paletteId || !palettes.any((p) => p.id == id)) return;
     paletteId = id;
-    _persist();
+    unawaited(_prefs?.setString('paletteId', id));
     notifyListeners();
   }
 

@@ -55,7 +55,12 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  fonts:
+    - family: JetBrains Mono
+      fonts:
+        - asset: assets/fonts/JetBrainsMono-Regular.ttf
   assets:
+    - assets/fonts/OFL.txt
     - assets/design/
     - assets/icons/
     - assets/data/

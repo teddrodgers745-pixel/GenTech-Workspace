@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
 import '../app_state.dart';
+import '../widgets/theme_toggle_action.dart';
 import '../core/catalog/provider_catalog_service.dart';
 import '../models.dart';
 import '../theme.dart';
@@ -325,22 +326,16 @@ class _QuickSetupScreenState extends State<QuickSetupScreen> {
   // ---------- интерфейс ----------
 
   @override
-  Widget build(BuildContext context) {
-    final p = settings.palette;
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: settings,
+    builder: (context, _) => _buildContent(context, settings.palette),
+  );
+
+  Widget _buildContent(BuildContext context, Palette p) {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Быстрая настройка'),
-        actions: [
-          IconButton(
-            tooltip: p.isDark ? 'Светлая тема' : 'Тёмная тема',
-            icon: const Icon(Icons.dark_mode),
-            onPressed: () {
-              setState(() {
-                settings.setPalette(p.isDark ? 'light' : 'dark');
-              });
-            },
-          ),
-        ],
+        actions: const [ThemeToggleAction()],
       ),
       body: SafeArea(
         child: ListView(

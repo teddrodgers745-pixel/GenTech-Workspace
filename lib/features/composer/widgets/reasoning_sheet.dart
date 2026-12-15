@@ -60,9 +60,9 @@ class _ReasoningSheetState extends State<_ReasoningSheet> {
   static String _labelFor(String id) {
     switch (id.toLowerCase()) {
       case 'off':
-        return 'Off';
+        return 'Выкл.';
       case 'none':
-        return 'None';
+        return 'Выкл.';
       case 'min':
         return 'Min';
       case 'minimal':

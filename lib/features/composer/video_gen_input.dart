@@ -419,7 +419,7 @@ class _VideoGenInputState extends State<VideoGenInput> {
       onPressed: widget.streaming ? widget.onStop : widget.onSend,
       style: IconButton.styleFrom(
         backgroundColor: p.accent,
-        foregroundColor: Colors.white,
+        foregroundColor: p.onAccent,
         shape: const CircleBorder(),
       ),
       icon: Icon(

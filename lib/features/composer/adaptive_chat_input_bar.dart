@@ -638,7 +638,7 @@ class _AdaptiveChatInputBarState extends State<AdaptiveChatInputBar> {
                                 : null),
                         style: IconButton.styleFrom(
                           backgroundColor: p.accent,
-                          foregroundColor: Colors.white,
+                          foregroundColor: p.onAccent,
                           disabledBackgroundColor:
                               p.accent.withValues(alpha: 0.35),
                           shape: const CircleBorder(),

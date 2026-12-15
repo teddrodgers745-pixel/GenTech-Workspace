@@ -199,7 +199,7 @@ class _ChatHistoryScreen extends StatelessWidget {
         child: const Icon(Icons.add),
       ),
       body: ListenableBuilder(
-        listenable: store,
+        listenable: Listenable.merge([settings, store]),
         builder: (context, _) {
           if (store.chats.isEmpty) {
             return const Center(child: Text('Пока нет диалогов'));

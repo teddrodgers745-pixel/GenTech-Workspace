@@ -1,7 +1,7 @@
 name: gentech_workspace
 description: Модульное интеллектуальное рабочее пространство.
 publish_to: 'none'
-version: 0.2.2+4
+version: 0.2.3+5
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
@@ -56,6 +56,7 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    - assets/design/
     - assets/icons/
     - assets/data/
     - assets/model_presets.json

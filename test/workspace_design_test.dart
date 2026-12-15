@@ -14,6 +14,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('GenTech'), findsOneWidget);
     expect(find.byType(NavigationBar), findsOneWidget);
+    final prompt = find.byKey(const Key('workspace-prompt'));
+    expect(prompt, findsOneWidget);
+    expect(tester.getBottomLeft(prompt).dy,
+        lessThanOrEqualTo(tester.getTopLeft(find.byType(NavigationBar)).dy));
+    expect(tester.getTopLeft(prompt).dy,
+        greaterThan(tester.getBottomLeft(find.text('Спросить AI')).dy));
+    final send = find.widgetWithIcon(IconButton, Icons.arrow_upward_rounded);
+    expect(tester.widget<IconButton>(send).onPressed, isNull);
+    await tester.enterText(prompt, 'Тестовый запрос');
+    await tester.pump();
+    expect(tester.widget<IconButton>(send).onPressed, isNotNull);
     expect(tester.takeException(), isNull);
     await tester.tap(find.text('Чаты'));
     await tester.pumpAndSettle();

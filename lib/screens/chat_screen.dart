@@ -455,6 +455,32 @@ class ChatScreenState extends State<ChatScreen> {
     return true;
   }
 
+  void refreshWorkspaceModel() => _onConfigChanged();
+
+  /// Home submits text via the existing chat pipeline. Media requests retain
+  /// their draft so the user can inspect resolution, duration and price first.
+  Future<void> sendTextFromWorkspace(String draft) async {
+    if (!mounted || workspaceBusy || _input.text.trim() != draft) return;
+    final cfg = effectiveConfig();
+    if (cfg.apiKey.trim().isEmpty || cfg.model.trim().isEmpty) {
+      _snack('Подключите модель. Запрос сохранён в поле ввода.');
+      return;
+    }
+    String type;
+    try {
+      type = await ModelTypeOverrideStore.instance.effectiveType(cfg.model.trim());
+    } catch (_) {
+      if (mounted) _snack('Не удалось определить тип модели. Запрос сохранён.');
+      return;
+    }
+    if (!mounted || workspaceBusy || _input.text.trim() != draft ||
+        effectiveConfig().model != cfg.model ||
+        effectiveConfig().apiKey != cfg.apiKey ||
+        effectiveConfig().baseUrl != cfg.baseUrl) return;
+    if (type != ModelTypes.text) return;
+    await _send();
+  }
+
   void _opened() {
     _atBottom = true;
     _userScrolledUp = false;

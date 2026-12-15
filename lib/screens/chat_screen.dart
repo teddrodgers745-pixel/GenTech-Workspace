@@ -54,6 +54,7 @@ import 'history_drawer.dart';
 import 'live_screen.dart';
 import 'quick_access_sheet.dart';
 import 'settings_screen.dart';
+import '../features/workspace/workspace_links.dart';
 
 /// Подключение, восстановленное из снимка для повтора: адрес, ключ и
 /// модель именно того запроса, а не текущего выбора пользователя.
@@ -68,6 +69,8 @@ class _RetryConn {
     required this.model,
   });
 }
+
+enum _ChatAction { create, settings, appearance, profiles }
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key, this.initialDraft = ''});
@@ -456,6 +459,11 @@ class ChatScreenState extends State<ChatScreen> {
         _scroll.jumpTo(_scroll.position.maxScrollExtent);
       }
     });
+  }
+
+  bool get isChatTopmost {
+    final route = ModalRoute.of(context);
+    return route != null && route.isCurrent && !route.willHandlePopInternally;
   }
 
   bool get workspaceBusy => _streaming || _attachments.isNotEmpty;
@@ -1451,92 +1459,52 @@ class ChatScreenState extends State<ChatScreen> {
         return Scaffold(
           appBar: AppBar(
             toolbarHeight: 68,
-            title: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  chat?.title ?? 'Новый чат',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w600,
-                  ),
+            titleSpacing: 0,
+            title: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: _openQuickAccess,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(chat?.title ?? 'Новый чат',
+                      maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 4),
+                    Row(children: [
+                      Icon(Icons.auto_awesome_outlined, size: 15, color: p.accent),
+                      const SizedBox(width: 5),
+                      Flexible(child: Text(activeModel.isEmpty ? 'Выбрать модель' : activeModel,
+                        maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.accent))),
+                      Icon(Icons.expand_more, size: 16, color: p.accent),
+                    ]),
+                  ],
                 ),
-                const SizedBox(height: 3),
-                InkWell(
-                  borderRadius: BorderRadius.circular(20),
-                  onTap: _openQuickAccess,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: p.accent.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(20),
-                      border:
-                          Border.all(color: p.accent.withValues(alpha: 0.4)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.auto_awesome_outlined, size: 15, color: p.accent),
-                        const SizedBox(width: 5),
-                        Flexible(
-                          child: Text(
-                            activeModel.isEmpty
-                                ? 'Модель'
-                                : activeModel,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            softWrap: false,
-                            style: fontStyle(
-                              activeModel.isEmpty
-                                  ? settings.bodyFont
-                                  : settings.codeFont,
-                              size: 12,
-                              height: 1.2,
-                              weight: FontWeight.w600,
-                              color: p.accent,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Icon(Icons.expand_more, size: 15, color: p.accent),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
             actions: [
               const ThemeToggleAction(),
-              IconButton(
-                tooltip: 'Новый чат',
-                icon: const Icon(Icons.add_comment_outlined),
-                onPressed: _streaming
-                    ? null
-                    : () {
-                        store.startNew();
-                        _opened();
-                      },
-              ),
-              IconButton(
-                tooltip: 'Настройки',
-                icon: const Icon(Icons.tune_rounded),
-                onPressed: () {
-                  ttsService.stop();
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const SettingsScreen()),
-                  );
-                },
+              PopupMenuButton<_ChatAction>(
+                tooltip: 'Меню чата',
+                onSelected: _chatAction,
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    enabled: !workspaceBusy,
+                    value: _ChatAction.create,
+                    child: const Text('Новый чат'),
+                  ),
+                  const PopupMenuDivider(),
+                  const PopupMenuItem(value: _ChatAction.profiles, child: Text('Модели и пресеты')),
+                  const PopupMenuItem(value: _ChatAction.appearance, child: Text('Оформление')),
+                  const PopupMenuItem(key: Key('chat-settings'), value: _ChatAction.settings, child: Text('Настройки')),
+                ],
               ),
             ],
           ),
-          drawer: HistoryDrawer(enabled: !_streaming, onOpened: _opened),
+          drawer: HistoryDrawer(enabled: !workspaceBusy, onOpened: _opened),
           body: SafeArea(
             child: Column(
               children: [
@@ -1587,6 +1555,21 @@ class ChatScreenState extends State<ChatScreen> {
         );
       },
     );
+  }
+
+  void _chatAction(_ChatAction action) {
+    if (action == _ChatAction.create) {
+      if (workspaceBusy) return;
+      store.startNew();
+      _opened();
+      return;
+    }
+    ttsService.stop();
+    SettingsScreen.open(context, switch (action) {
+      _ChatAction.profiles => SettingsArea.profiles,
+      _ChatAction.appearance => SettingsArea.appearance,
+      _ => null,
+    });
   }
 
   Widget _messages(Chat? chat, Palette p) {
@@ -1740,7 +1723,7 @@ class ChatScreenState extends State<ChatScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.speed, size: 40, color: p.accent),
+            Icon(Icons.auto_awesome_outlined, size: 40, color: p.accent),
             const SizedBox(height: 16),
             Text(
               'GenTech Workspace',
@@ -1754,7 +1737,7 @@ class ChatScreenState extends State<ChatScreen> {
             ),
             const SizedBox(height: 12),
             Text(
-              'Сведите или разведите два пальца в чате, чтобы изменить размер текста.',
+              'Задайте вопрос или начните с подсказки. Размер текста можно менять двумя пальцами.',
               textAlign: TextAlign.center,
               style: TextStyle(color: p.muted, fontSize: 13),
             ),

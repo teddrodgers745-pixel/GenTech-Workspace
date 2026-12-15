@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Minkail. All rights reserved.
 
 import 'package:flutter/material.dart';
+import '../../workspace/workspace_links.dart';
 
 import '../../../core/models/gen_error.dart';
 import '../../../core/models/gen_error_mapper.dart';
@@ -121,9 +122,7 @@ class ErrorBubble extends StatelessWidget {
   }
 
   void _openSettings(BuildContext context) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
-    );
+    SettingsScreen.open(context, SettingsArea.connections);
   }
 
   void _diagnose(BuildContext context, String host) {

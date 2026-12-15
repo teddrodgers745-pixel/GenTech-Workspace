@@ -3,6 +3,8 @@
 import 'package:flutter/material.dart';
 
 import '../app_state.dart';
+import '../models.dart';
+import '../features/workspace/workspace_links.dart';
 import '../core/utils/currency_format.dart';
 import '../features/gallery/artifacts_gallery_screen.dart';
 
@@ -13,33 +15,8 @@ class HistoryDrawer extends StatelessWidget {
   /// Вызывается после открытия или создания чата (прокрутка вниз и т.п.).
   final VoidCallback onOpened;
 
-  const HistoryDrawer({super.key, required this.enabled, required this.onOpened});
-
-  String _fmt(DateTime d) {
-    String two(int n) => n.toString().padLeft(2, '0');
-    return '${two(d.day)}.${two(d.month)} ${two(d.hour)}:${two(d.minute)}';
-  }
-
-  Future<bool> _confirmDelete(BuildContext context, String title) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Удалить чат?'),
-        content: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Отмена'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Удалить'),
-          ),
-        ],
-      ),
-    );
-    return ok ?? false;
-  }
+  const HistoryDrawer(
+      {super.key, required this.enabled, required this.onOpened});
 
   @override
   Widget build(BuildContext context) {
@@ -76,8 +53,7 @@ class HistoryDrawer extends StatelessWidget {
                   },
                 ),
                 ListTile(
-                  leading:
-                      Icon(Icons.photo_library_outlined, color: p.accent),
+                  leading: Icon(Icons.photo_library_outlined, color: p.accent),
                   title: const Text('Галерея'),
                   subtitle: Text(
                     'Сгенерированные изображения и видео',
@@ -85,7 +61,12 @@ class HistoryDrawer extends StatelessWidget {
                   ),
                   onTap: () {
                     final nav = Navigator.of(context);
+                    final links = WorkspaceLinks.maybeOf(context);
                     nav.pop();
+                    if (links != null) {
+                      links.openGallery();
+                      return;
+                    }
                     nav.push(
                       MaterialPageRoute<void>(
                         builder: (_) => const ArtifactsGalleryScreen(),
@@ -95,75 +76,15 @@ class HistoryDrawer extends StatelessWidget {
                 ),
                 const Divider(height: 1),
                 Expanded(
-                  child: store.chats.isEmpty
-                      ? Center(
-                          child: Text(
-                            'Пока пусто',
-                            style: TextStyle(color: p.muted),
-                          ),
-                        )
-                      : ListView.builder(
-                          itemCount: store.chats.length,
-                          itemBuilder: (context, i) {
-                            final c = store.chats[i];
-                            return Dismissible(
-                              key: ValueKey(c.id),
-                              direction: DismissDirection.endToStart,
-                              background: Container(
-                                color: const Color(0xFFB3261E),
-                                alignment: Alignment.centerRight,
-                                padding: const EdgeInsets.only(right: 20),
-                                child: const Icon(
-                                  Icons.delete_outline,
-                                  color: Colors.white,
-                                ),
-                              ),
-                              confirmDismiss: (_) => _confirmDelete(context, c.title),
-                              onDismissed: (_) => store.delete(c),
-                              child: ListTile(
-                                selected: c == store.current,
-                                selectedTileColor: p.userBg,
-                                title: Text(
-                                  c.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                subtitle: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      settings.showCost
-                                          ? '${c.messages.length} сообщ. · '
-                                              '≈ ${CurrencyFormat.format(c.totalCost, settings.currency)}'
-                                          : '${c.messages.length} сообщ.',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: p.muted,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                    Text(
-                                      _fmt(c.updatedAt),
-                                      style: TextStyle(
-                                        color: p.muted,
-                                        fontSize: 11,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                onTap: enabled
-                                    ? () {
-                                        store.open(c);
-                                        Navigator.pop(context);
-                                        onOpened();
-                                      }
-                                    : null,
-                              ),
-                            );
-                          },
-                        ),
-                ),
+                    child: ChatHistoryList(
+                  enabled: enabled,
+                  compact: true,
+                  onOpen: (chat) {
+                    store.open(chat);
+                    Navigator.pop(context);
+                    onOpened();
+                  },
+                )),
               ],
             );
           },
@@ -171,4 +92,176 @@ class HistoryDrawer extends StatelessWidget {
       ),
     );
   }
+}
+
+class ChatHistoryList extends StatefulWidget {
+  const ChatHistoryList({
+    super.key,
+    required this.onOpen,
+    this.enabled = true,
+    this.compact = false,
+  });
+
+  final ValueChanged<Chat> onOpen;
+  final bool enabled;
+  final bool compact;
+
+  @override
+  State<ChatHistoryList> createState() => _ChatHistoryListState();
+}
+
+enum _Action { rename, delete }
+
+class _ChatHistoryListState extends State<ChatHistoryList> {
+  String _query = '';
+  String _fmt(DateTime d) {
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(d.day)}.${two(d.month)} ${two(d.hour)}:${two(d.minute)}';
+  }
+
+  Future<bool> _confirmDelete(BuildContext context, String title) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Удалить чат?'),
+        content: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Отмена'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Удалить'),
+          ),
+        ],
+      ),
+    );
+    return ok ?? false;
+  }
+
+  Future<void> _edit(Chat chat, _Action action) async {
+    if (!widget.enabled) return;
+    if (action == _Action.delete) {
+      if (await _confirmDelete(context, chat.title) &&
+          mounted &&
+          widget.enabled) {
+        await store.delete(chat);
+      }
+      return;
+    }
+    var title = chat.title;
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Название чата'),
+        content: TextFormField(
+          initialValue: title,
+          autofocus: true,
+          onChanged: (value) => title = value,
+          onFieldSubmitted: (value) => Navigator.pop(ctx, value),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, title),
+              child: const Text('Сохранить')),
+        ],
+      ),
+    );
+    if (mounted && result != null) await store.rename(chat, result);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Listenable.merge([settings, store]),
+        builder: (context, _) {
+          if (store.chats.isEmpty)
+            return const Center(child: Text('Пока нет диалогов'));
+          final p = settings.palette;
+          final chats = store.chats
+              .where((c) => c.title.toLowerCase().contains(_query))
+              .toList();
+          final inset = widget.compact ? 10.0 : 16.0;
+          return Column(children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(inset, 8, inset, 12),
+              child: TextField(
+                decoration: const InputDecoration(
+                  hintText: 'Поиск по названию',
+                  prefixIcon: Icon(Icons.search_rounded),
+                  isDense: true,
+                ),
+                onChanged: (value) =>
+                    setState(() => _query = value.trim().toLowerCase()),
+              ),
+            ),
+            Expanded(
+                child: chats.isEmpty
+                    ? const Center(child: Text('Диалоги не найдены'))
+                    : ListView.separated(
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        padding: EdgeInsets.fromLTRB(
+                            inset, 0, inset, widget.compact ? 12 : 88),
+                        itemCount: chats.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 8),
+                        itemBuilder: (context, index) {
+                          final chat = chats[index];
+                          final cost = settings.showCost
+                              ? ' · ≈ ${CurrencyFormat.format(chat.totalCost, settings.currency)}'
+                              : '';
+                          return Dismissible(
+                            key: ValueKey(chat.id),
+                            direction: widget.enabled
+                                ? DismissDirection.endToStart
+                                : DismissDirection.none,
+                            background: Container(
+                              alignment: Alignment.centerRight,
+                              padding: const EdgeInsets.only(right: 20),
+                              child: Icon(Icons.delete_outline, color: p.error),
+                            ),
+                            confirmDismiss: (_) async {
+                              await _edit(chat, _Action.delete);
+                              return false;
+                            },
+                            child: Card(
+                              color: store.current == chat ? p.userBg : p.card,
+                              child: ListTile(
+                                contentPadding:
+                                    const EdgeInsets.only(left: 14, right: 2),
+                                title: Text(chat.title,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w600)),
+                                subtitle: Text(
+                                    '${_fmt(chat.updatedAt)} · ${chat.messages.length} сообщ.$cost',
+                                    style: TextStyle(
+                                        color: p.muted, fontSize: 12)),
+                                onTap: widget.enabled
+                                    ? () => widget.onOpen(chat)
+                                    : null,
+                                trailing: PopupMenuButton<_Action>(
+                                  tooltip: 'Действия с чатом',
+                                  enabled: widget.enabled,
+                                  onSelected: (action) => _edit(chat, action),
+                                  itemBuilder: (_) => const [
+                                    PopupMenuItem(
+                                        value: _Action.rename,
+                                        child: Text('Переименовать')),
+                                    PopupMenuItem(
+                                        value: _Action.delete,
+                                        child: Text('Удалить')),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      )),
+          ]);
+        },
+      );
 }

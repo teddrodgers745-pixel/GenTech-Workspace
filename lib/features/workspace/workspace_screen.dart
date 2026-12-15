@@ -7,6 +7,8 @@ import '../../screens/settings_screen.dart';
 import '../../screens/quick_access_sheet.dart';
 import '../../screens/presets_sheet.dart';
 import 'console_home.dart';
+import 'workspace_links.dart';
+import '../../screens/history_drawer.dart';
 import '../../ui/screens/mcp_screen.dart';
 import '../../ui/screens/tools_screen.dart';
 import '../gallery/artifacts_gallery_screen.dart';
@@ -19,6 +21,38 @@ class WorkspaceScreen extends StatefulWidget {
 
 class _WorkspaceScreenState extends State<WorkspaceScreen> {
   int _index = 0;
+  bool _inSettingsArea = false;
+  final _returnTabs = <int>[];
+  final _settingsKey = GlobalKey<SettingsScreenState>();
+
+  void _follow(int tab) {
+    if (tab == _index) return;
+    _returnTabs.add(_index);
+    _select(tab);
+  }
+
+  void _settings(SettingsArea? area) {
+    _follow(4);
+    // Preserve an unfinished editor above the settings categories.
+    if (_settingsKey.currentState?.hasEditor ?? false) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _index == 4) _settingsKey.currentState?.showArea(area);
+    });
+  }
+
+  void _back(int tab, Object? result) {
+    if (tab != _index) return;
+    final nav = _keys[tab].currentState!;
+    if (nav.canPop()) {
+      if (tab == 1 &&
+          (_chatKey.currentState?.workspaceBusy ?? false) &&
+          (_chatKey.currentState?.isChatTopmost ?? false)) return;
+      nav.maybePop(result);
+    } else if (_returnTabs.isNotEmpty) {
+      _select(_returnTabs.removeLast());
+    }
+  }
+
   final _keys = List.generate(5, (_) => GlobalKey<NavigatorState>());
   final _chatKey = GlobalKey<ChatScreenState>();
   final _prompt = TextEditingController();
@@ -32,7 +66,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
   void _select(int index) {
     FocusManager.instance.primaryFocus?.unfocus();
-    setState(() { _index = index; _visited.add(index); });
+    setState(() {
+      _index = index;
+      _visited.add(index);
+    });
   }
 
   void _openChat(Chat? chat, {String draft = '', bool send = false}) {
@@ -41,10 +78,11 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       if (!existing.openFromWorkspace(chat, draft)) {
         _select(1);
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Дождитесь завершения текущего ответа.')));
+            content: Text('Дождитесь завершения текущего ответа.')));
         return;
       }
-      _keys[1].currentState?.popUntil((route) => route.settings.name == 'workspace-chat' || route.isFirst);
+      _keys[1].currentState?.popUntil(
+          (route) => route.settings.name == 'workspace-chat' || route.isFirst);
       _select(1);
       if (send) {
         _prompt.clear();
@@ -52,14 +90,18 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       }
       return;
     }
-    if (chat == null) { store.startNew(); } else { store.open(chat); }
+    if (chat == null) {
+      store.startNew();
+    } else {
+      store.open(chat);
+    }
     _select(1);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _chatKey.currentState != null) return;
       _keys[1].currentState?.push(MaterialPageRoute<void>(
-        settings: const RouteSettings(name: 'workspace-chat'),
-        builder: (_) => ChatScreen(key: _chatKey, initialDraft: draft),
-      ));
+            settings: const RouteSettings(name: 'workspace-chat'),
+            builder: (_) => ChatScreen(key: _chatKey, initialDraft: draft),
+          ));
       if (send) _sendOnReady(draft);
     });
     if (send) _prompt.clear();
@@ -75,7 +117,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   void _openModels(BuildContext context, {bool showPresets = false}) {
     if (_chatKey.currentState?.workspaceBusy ?? false) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Дождитесь завершения текущего запроса.')));
+          content: Text('Дождитесь завершения текущего запроса.')));
       return;
     }
     if (showPresets) {
@@ -88,13 +130,15 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       return;
     }
     if (settings.currentModelId.isEmpty) {
-      _select(4);
+      _settings(SettingsArea.connections);
       return;
     }
-    showModalBottomSheet<void>(context: context, showDragHandle: true,
-      builder: (_) => QuickAccessSheet(onTypeChanged: (_) {
-        _chatKey.currentState?.refreshWorkspaceModel();
-      }));
+    showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        builder: (_) => QuickAccessSheet(onTypeChanged: (_) {
+              _chatKey.currentState?.refreshWorkspaceModel();
+            }));
   }
 
   void _submitHome() {
@@ -115,73 +159,112 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: IndexedStack(index: _index, children: [
-        for (var i = 0; i < _keys.length; i++)
-          if (_visited.contains(i))
-            TickerMode(enabled: i == _index, child: NavigatorPopHandler<Object?>(
-              enabled: i == _index,
-              onPopWithResult: (result) {
-                if (i == 1 && (_chatKey.currentState?.workspaceBusy ?? false)) return;
-                _keys[i].currentState?.maybePop(result);
-              },
-              child: Navigator(key: _keys[i], onGenerateRoute: (_) =>
-                MaterialPageRoute<void>(builder: (_) => switch (i) {
-                  0 => _home(),
-                  1 => _ChatHistoryScreen(onChat: (chat) => _openChat(chat)),
-                  2 => const ArtifactsGalleryScreen(),
-                  3 => const McpScreen(),
-                  _ => const SettingsScreen(),
-                })),
-            ))
-          else const SizedBox.shrink(),
-      ]),
-      bottomNavigationBar: NavigationBarTheme(
-        data: Theme.of(context).navigationBarTheme.copyWith(
-          height: 68,
-          backgroundColor: settings.palette.bg,
-          indicatorShape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: BorderSide(color: settings.palette.accent.withValues(alpha: .3)),
-          ),
-          iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(
-            color: states.contains(WidgetState.selected)
-                ? settings.palette.accent : settings.palette.muted,
-          )),
-          labelTextStyle: WidgetStateProperty.resolveWith((states) => TextStyle(
-            color: states.contains(WidgetState.selected) ? settings.palette.accent : settings.palette.muted,
-            fontSize: 10, fontWeight: states.contains(WidgetState.selected)
-                ? FontWeight.w700 : FontWeight.w500)),
-        ),
-        child: NavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: (i) {
-          if (i == _index) { _showTabRoot(i); }
-          else { _select(i); }
-        },
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded), label: 'Главная'),
-          NavigationDestination(icon: Icon(Icons.chat_bubble_outline), label: 'Чаты'),
-          NavigationDestination(icon: Icon(Icons.photo_library_outlined), label: 'Галерея'),
-          NavigationDestination(icon: Icon(Icons.extension_outlined), label: 'MCP'),
-          NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'Настройки'),
-        ],
-      )),
-    );
+    return WorkspaceLinks(
+        returnToSource: _returnTabs.isEmpty ? null : () => _back(_index, null),
+        openSettings: _settings,
+        openGallery: () => _follow(2),
+        openMcp: () => _follow(3),
+        child: PopScope<Object?>(
+            canPop: _returnTabs.isEmpty && !(_index == 4 && _inSettingsArea),
+            child: Scaffold(
+              body: IndexedStack(index: _index, children: [
+                for (var i = 0; i < _keys.length; i++)
+                  if (_visited.contains(i))
+                    TickerMode(
+                        enabled: i == _index,
+                        child: NavigatorPopHandler<Object?>(
+                          enabled: i == _index,
+                          onPopWithResult:
+                              i == _index ? (result) => _back(i, result) : null,
+                          child: Navigator(
+                              key: _keys[i],
+                              onGenerateRoute: (_) => MaterialPageRoute<void>(
+                                  builder: (_) => switch (i) {
+                                        0 => _home(),
+                                        1 => _ChatHistoryScreen(
+                                            onChat: (chat) => _openChat(chat)),
+                                        2 => const ArtifactsGalleryScreen(),
+                                        3 => const McpScreen(),
+                                        _ => SettingsScreen(
+                                            key: _settingsKey,
+                                            onAreaChanged: (value) => setState(
+                                                () => _inSettingsArea = value)),
+                                      })),
+                        ))
+                  else
+                    const SizedBox.shrink(),
+              ]),
+              bottomNavigationBar: NavigationBarTheme(
+                  data: Theme.of(context).navigationBarTheme.copyWith(
+                        height: 68,
+                        backgroundColor: settings.palette.bg,
+                        indicatorShape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          side: BorderSide(
+                              color: settings.palette.accent
+                                  .withValues(alpha: .3)),
+                        ),
+                        iconTheme: WidgetStateProperty.resolveWith(
+                            (states) => IconThemeData(
+                                  color: states.contains(WidgetState.selected)
+                                      ? settings.palette.accent
+                                      : settings.palette.muted,
+                                )),
+                        labelTextStyle: WidgetStateProperty.resolveWith(
+                            (states) => TextStyle(
+                                color: states.contains(WidgetState.selected)
+                                    ? settings.palette.accent
+                                    : settings.palette.muted,
+                                fontSize: 10,
+                                fontWeight:
+                                    states.contains(WidgetState.selected)
+                                        ? FontWeight.w700
+                                        : FontWeight.w500)),
+                      ),
+                  child: NavigationBar(
+                    selectedIndex: _index,
+                    onDestinationSelected: (i) {
+                      _returnTabs.clear();
+                      if (i == _index) {
+                        _showTabRoot(i);
+                        if (i == 4) _settingsKey.currentState?.showArea(null);
+                      } else {
+                        _select(i);
+                      }
+                    },
+                    destinations: const [
+                      NavigationDestination(
+                          icon: Icon(Icons.home_outlined),
+                          selectedIcon: Icon(Icons.home_rounded),
+                          label: 'Главная'),
+                      NavigationDestination(
+                          icon: Icon(Icons.chat_bubble_outline), label: 'Чаты'),
+                      NavigationDestination(
+                          icon: Icon(Icons.photo_library_outlined),
+                          label: 'Галерея'),
+                      NavigationDestination(
+                          icon: Icon(Icons.extension_outlined), label: 'MCP'),
+                      NavigationDestination(
+                          icon: Icon(Icons.settings_outlined),
+                          label: 'Настройки'),
+                    ],
+                  )),
+            )));
   }
 
-  Widget _home() => Builder(builder: (context) => ConsoleHome(
-    prompt: _prompt,
-    onSubmit: _submitHome,
-    onNewChat: () => _openChat(null),
-    onModels: () => _openModels(context),
-    onGallery: () => _select(2),
-    onTools: () => _openHomePage(const ToolsScreen()),
-    onPresets: () => _openModels(context, showPresets: true),
-    onHistory: () => _showTabRoot(1),
-    onSettings: () => _select(4),
-    onChat: (chat) => _openChat(chat),
-  ));
+  Widget _home() => Builder(
+      builder: (context) => ConsoleHome(
+            prompt: _prompt,
+            onSubmit: _submitHome,
+            onNewChat: () => _openChat(null),
+            onModels: () => _openModels(context),
+            onGallery: () => _select(2),
+            onTools: () => _openHomePage(const ToolsScreen()),
+            onPresets: () => _openModels(context, showPresets: true),
+            onHistory: () => _showTabRoot(1),
+            onSettings: () => _settings(null),
+            onChat: (chat) => _openChat(chat),
+          ));
 }
 
 /// Full history accessible from the workspace without opening an empty chat.
@@ -198,29 +281,7 @@ class _ChatHistoryScreen extends StatelessWidget {
         onPressed: () => onChat(null),
         child: const Icon(Icons.add),
       ),
-      body: ListenableBuilder(
-        listenable: Listenable.merge([settings, store]),
-        builder: (context, _) {
-          if (store.chats.isEmpty) {
-            return const Center(child: Text('Пока нет диалогов'));
-          }
-          return ListView.separated(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 90),
-            itemCount: store.chats.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 8),
-            itemBuilder: (context, i) {
-              final chat = store.chats[i];
-              return Card(child: ListTile(
-                leading: Icon(Icons.chat_bubble_outline, color: settings.palette.accent),
-                title: Text(chat.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-                subtitle: Text('Сообщений: ${chat.messages.length}'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => onChat(chat),
-              ));
-            },
-          );
-        },
-      ),
+      body: ChatHistoryList(onOpen: onChat),
     );
   }
 }

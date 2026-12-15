@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app_state.dart';
+import '../workspace/workspace_links.dart';
 import '../../core/generation/artifact_repository.dart';
 import '../../core/models/artifact.dart';
 import '../../theme.dart';
@@ -54,6 +55,7 @@ class _ArtifactsGalleryScreenState extends State<ArtifactsGalleryScreen> {
         final items = _items();
         return Scaffold(
           appBar: AppBar(
+            leading: WorkspaceLinks.backButton(context),
             title: const Text('Галерея'),
             actions: const [ThemeToggleAction()],
           ),

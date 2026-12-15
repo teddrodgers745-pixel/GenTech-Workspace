@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import '../app_state.dart';
+import '../features/workspace/workspace_links.dart';
 import '../core/generation/model_type_override_store.dart';
 import '../models.dart';
 import '../theme.dart';
@@ -81,6 +82,7 @@ class _QuickAccessSheetState extends State<QuickAccessSheet> {
       listenable: Listenable.merge(<Listenable>[settings, presets]),
       builder: (context, _) {
         final p = settings.palette;
+        final links = WorkspaceLinks.maybeOf(context);
         final models = <String>[];
         void addModel(String raw) {
           final m = raw.trim();
@@ -148,6 +150,16 @@ class _QuickAccessSheetState extends State<QuickAccessSheet> {
                                 : null,
                             onTap: () => _pickModel(m),
                           ),
+                      if (links != null)
+                        ListTile(
+                          leading: Icon(Icons.hub_outlined, color: p.accent),
+                          title: const Text('Подключения'),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () {
+                            Navigator.pop(context);
+                            links.openSettings(SettingsArea.connections);
+                          },
+                        ),
                       _typeSection(p),
                       _streamSection(p),
                     ],

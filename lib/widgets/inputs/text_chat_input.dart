@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Minkail. All rights reserved.
 
 import 'package:flutter/material.dart';
+import '../../features/workspace/workspace_links.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
@@ -239,9 +240,7 @@ class _TextChatInputState extends State<TextChatInput> {
 
   /// Переход в настройки (секция «Поиск» находится на экране настроек).
   void _openSearchSettings() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
-    );
+    SettingsScreen.open(context, SettingsArea.search);
   }
 
   @override

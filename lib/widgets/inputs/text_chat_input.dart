@@ -70,7 +70,7 @@ class _TextChatInputState extends State<TextChatInput> {
     if (mounted) setState(() {});
   }
 
-  static const double _radius = 24;
+  static const double _radius = 18;
 
   /// Фоны и цвета иконок/текста капсулы для каждого из шести уровней
   /// ([ReasoningLevel]): off — серый, low — голубой, medium — зелёный,
@@ -312,7 +312,7 @@ class _TextChatInputState extends State<TextChatInput> {
                     minLines: 1,
                     maxLines: 6,
                   ),
-                  const SizedBox(height: 13.3),
+                  const SizedBox(height: 6),
                   Row(
                     children: [
                       // ЛЕВАЯ ГРУППА: «Мышление», затем «Поиск» — обычный
@@ -391,12 +391,12 @@ class _TextChatInputState extends State<TextChatInput> {
           : (canSend ? widget.onSend : null),
       style: IconButton.styleFrom(
         backgroundColor: p.accent,
-        foregroundColor: Colors.white,
+        foregroundColor: p.isDark ? const Color(0xFF17120D) : Colors.white,
         disabledBackgroundColor: p.accent.withValues(alpha: 0.35),
         shape: const CircleBorder(),
       ),
       icon: Icon(
-        widget.streaming ? Icons.stop_rounded : Icons.rocket_launch_rounded,
+        widget.streaming ? Icons.stop_rounded : Icons.arrow_upward_rounded,
         size: 26,
       ),
     );

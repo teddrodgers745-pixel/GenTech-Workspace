@@ -192,11 +192,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Widget _section(Palette p, String title) {
     return Padding(
-      padding: const EdgeInsets.only(top: 24, bottom: 10),
+      padding: const EdgeInsets.only(top: 18, bottom: 8),
       child: Text(
         title,
         style: TextStyle(
-          fontSize: 16,
+          fontSize: 13,
           fontWeight: FontWeight.w700,
           letterSpacing: 0.6,
           color: p.accent,

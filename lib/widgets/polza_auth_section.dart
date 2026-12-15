@@ -107,10 +107,10 @@ class _PolzaAuthSectionState extends State<PolzaAuthSection> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Container(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   color: p.surface,
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(14),
                   border: Border.all(
                     color: authed ? p.accent.withValues(alpha: 0.55) : p.border,
                     width: authed ? 1.4 : 1.0,

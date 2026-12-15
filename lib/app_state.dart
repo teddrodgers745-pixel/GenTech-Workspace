@@ -330,8 +330,8 @@ class AppSettings extends ChangeNotifier {
   String baseUrl = '';
   String model = '';
   String systemPrompt = '';
-  String paletteId = 'light';
-  String bodyFont = 'Literata';
+  String paletteId = 'dark';
+  String bodyFont = 'Roboto';
   String codeFont = 'JetBrains Mono';
   double lineHeight = 1.55;
 

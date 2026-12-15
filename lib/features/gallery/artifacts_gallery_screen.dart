@@ -105,7 +105,7 @@ class _ArtifactsGalleryScreenState extends State<ArtifactsGalleryScreen> {
     return Padding(
       padding: const EdgeInsets.only(right: 8),
       child: InkWell(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(12),
         onTap: onTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 160),
@@ -116,7 +116,7 @@ class _ArtifactsGalleryScreenState extends State<ArtifactsGalleryScreen> {
             color: selected
                 ? p.accent.withValues(alpha: 0.16)
                 : Colors.transparent,
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(12),
             border: Border.all(
               color: selected ? p.accent : p.border,
               width: selected ? 1.6 : 1,

@@ -11,10 +11,12 @@ void main() {
   late HttpServer server;
   late List<Map<String, dynamic>> requests;
   var toolRounds = 0;
+  var splitStream = false;
 
   setUp(() async {
     requests = <Map<String, dynamic>>[];
     toolRounds = 0;
+    splitStream = false;
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((request) async {
       if (request.uri.path == '/tool') {
@@ -29,10 +31,18 @@ void main() {
       if (data['stream'] == true) {
         request.response.headers.contentType =
             ContentType('text', 'event-stream', charset: 'utf-8');
-        request.response.write(
-          'data: {"choices":[{"delta":{"content":"Ответ"}}]}\n\n'
-          'data: [DONE]\n\n',
-        );
+        if (splitStream) {
+          request.response.write(
+            'data: {"choices":[{"delta":{"content":"повтор "}}]}\n\n'
+            'data: {"choices":[{"delta":{"content":"повтор"}}]}\n\n'
+            'data: [DONE]\n\n',
+          );
+        } else {
+          request.response.write(
+            'data: {"choices":[{"delta":{"content":"Ответ"}}]}\n\n'
+            'data: [DONE]\n\n',
+          );
+        }
       } else {
         request.response.headers.contentType = ContentType.json;
         final message = requests.length <= toolRounds
@@ -99,6 +109,17 @@ void main() {
     final text = chunks.map((c) => c.content).join();
     expect(text, 'Ответ');
     expect(requests.single['reasoning_effort'], 'high');
+  });
+
+  test('поток сохраняет намеренные повторы ровно один раз', () async {
+    splitStream = true;
+    final chunks = await ChatService().sendMessage(
+      baseUrl: baseUrl(),
+      apiKey: '',
+      model: 'example',
+      messages: [{'role': 'user', 'content': 'Привет'}],
+    ).toList();
+    expect(chunks.map((c) => c.content).join(), 'повтор повтор');
   });
 
   test('уровень размышлений сохраняется во всех раундах инструментов', () async {

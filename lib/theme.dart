@@ -38,24 +38,22 @@ class Palette {
   bool get isDark => brightness == Brightness.dark;
 }
 
-/// Чётко тёплая палитра: warm charcoal (#1B1A19) + copper (#D99A6C).
-/// Все четыре темы в одной гамме.
+/// Premium Dark — графитовая палитра с медным акцентом.
 const List<Palette> palettes = [
-  // Тёмная (основная)
   Palette(
     id: 'dark',
-    name: 'Тёмная',
+    name: 'Premium Dark',
     brightness: Brightness.dark,
-    bg: const Color(0xFF1B1A19),
-    surface: const Color(0xFF242321),
-    card: const Color(0xFF2A2826),
-    text: const Color(0xFFF5F0EB),
-    muted: const Color(0xFFA8A096),
-    accent: const Color(0xFFD99A6C),
-    userBg: const Color(0xFF322F2C),
-    codeBg: const Color(0xFF161514),
-    border: const Color(0xFF3A3733),
-    divider: const Color(0xFF33302C),
+    bg: Color(0xFF101012),
+    surface: Color(0xFF18181C),
+    card: Color(0xFF1C1C20),
+    text: Color(0xFFF5F5F5),
+    muted: Color(0xFFA5A5AD),
+    accent: Color(0xFFE9A05C),
+    userBg: Color(0xFF282321),
+    codeBg: Color(0xFF141417),
+    border: Color(0xFF303034),
+    divider: Color(0xFF29292D),
   ),
   // Светлая (тёплая, не белая): панели и рамки заметно темнее фона
   // (примерно на 5–10%), чтобы поля ввода и карточки не сливались
@@ -184,6 +182,7 @@ ThemeData buildTheme(Palette p) {
     surface: p.bg,
     onSurface: p.text,
     primary: p.accent,
+    onPrimary: p.isDark ? const Color(0xFF17120D) : Colors.white,
     outline: p.border,
   );
 
@@ -209,8 +208,6 @@ ThemeData buildTheme(Palette p) {
         fontSize: 18,
         fontWeight: FontWeight.w600,
         color: p.text,
-        fontFamily: 'Literata',
-        fontFamilyFallback: const ['serif'],
       ),
     ),
     drawerTheme: DrawerThemeData(
@@ -222,8 +219,22 @@ ThemeData buildTheme(Palette p) {
       elevation: 0,
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(14),
         side: BorderSide(color: p.border, width: 1),
+      ),
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: p.surface,
+      indicatorColor: p.accent.withValues(alpha: 0.16),
+      elevation: 0,
+      height: 70,
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        backgroundColor: p.accent,
+        foregroundColor: p.isDark ? const Color(0xFF17120D) : Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        minimumSize: const Size(48, 48),
       ),
     ),
     dividerColor: p.divider,
@@ -242,27 +253,27 @@ ThemeData buildTheme(Palette p) {
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: p.surface,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       hintStyle: TextStyle(color: p.muted, fontSize: 16),
       labelStyle: TextStyle(color: p.muted, fontSize: 14),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(14),
         borderSide: BorderSide(color: p.border, width: 1),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(14),
         borderSide: BorderSide(color: p.border, width: 1),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(14),
         borderSide: BorderSide(color: p.accent, width: 2),
       ),
       errorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(14),
         borderSide: const BorderSide(color: Color(0xFFB3261E), width: 1),
       ),
       focusedErrorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(14),
         borderSide: const BorderSide(color: Color(0xFFB3261E), width: 2),
       ),
     ),
@@ -283,8 +294,6 @@ ThemeData buildTheme(Palette p) {
         fontSize: 20,
         fontWeight: FontWeight.w700,
         color: p.text,
-        fontFamily: 'Literata',
-        fontFamilyFallback: const ['serif'],
       ),
       contentTextStyle: TextStyle(color: p.text, fontSize: 15),
       actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),

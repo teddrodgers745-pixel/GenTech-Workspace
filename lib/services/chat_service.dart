@@ -402,7 +402,16 @@ class ChatService {
         if (chunk.toolName != null ||
             chunk.usage != null ||
             chunk.sources.isNotEmpty) {
-          out.add(chunk);
+          // Metadata is forwarded without text; text and reasoning have
+          // their own delivery paths below.
+          out.add(StreamChunk('', '',
+            toolName: chunk.toolName,
+            toolArgs: chunk.toolArgs,
+            toolStatus: chunk.toolStatus,
+            toolResult: chunk.toolResult,
+            usage: chunk.usage,
+            sources: chunk.sources,
+          ));
         }
         if (chunk.reasoning.isNotEmpty) {
           out.add(StreamChunk('', chunk.reasoning));

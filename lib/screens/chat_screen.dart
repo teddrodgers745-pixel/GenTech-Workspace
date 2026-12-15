@@ -42,7 +42,6 @@ import '../core/models/param_spec.dart';
 import '../features/composer/modes/image_gen_mode.dart';
 import '../core/models/model_presets.dart';
 import '../core/utils/reasoning_mapper.dart';
-import '../core/utils/stream_pacer.dart';
 import '../services/chat_service.dart';
 import '../services/speech_service.dart';
 import '../services/tts_service.dart';
@@ -1289,16 +1288,8 @@ class _ChatScreenState extends State<ChatScreen> {
     GenError? genError;
     Map<String, dynamic>? lastUsage;
     final sources = <String>[];
-    StreamPacer? pacer;
-    void onPaced() {
-      if (!mounted) return;
-      final shown = pacer?.shown ?? '';
-      if (shown.length > reply.content.length) {
-        reply.content = shown;
-        _scheduleUi();
-      }
-    }
-
+    // Paced chunks are the only source of displayed text. Listening to
+    // pacer.displayed as well would append the same characters twice.
     try {
       final tools = await _activeTools();
       await for (final ch in _chatService.sendMessage(
@@ -1311,10 +1302,6 @@ class _ChatScreenState extends State<ChatScreen> {
         reasoningEffort: reasoningEffort,
         tools: tools,
       )) {
-        if (pacer == null) {
-          pacer = _chatService.activePacer;
-          pacer?.displayed.addListener(onPaced);
-        }
         if (ch.toolName != null) {
           if (ch.toolStatus == toolStatusRunning) {
             toolMsg = ChatMessage(
@@ -1344,7 +1331,6 @@ class _ChatScreenState extends State<ChatScreen> {
     } catch (e) {
       if (!_chatService.wasCancelled) genError = GenErrorMapper.fromException(e);
     }
-    pacer?.displayed.removeListener(onPaced);
 
     _uiTimer?.cancel();
     _uiTimer = null;
@@ -1403,7 +1389,7 @@ class _ChatScreenState extends State<ChatScreen> {
             .replaceFirst(RegExp(r'^models/', caseSensitive: false), '');
         return Scaffold(
           appBar: AppBar(
-            toolbarHeight: 76,
+            toolbarHeight: 68,
             title: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1435,7 +1421,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.speed, size: 15, color: p.accent),
+                        Icon(Icons.auto_awesome_outlined, size: 15, color: p.accent),
                         const SizedBox(width: 5),
                         Flexible(
                           child: Text(

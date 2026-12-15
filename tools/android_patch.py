@@ -6,7 +6,7 @@ Runs in CI after `flutter create`. Performs:
   1. INTERNET permission + app label in AndroidManifest.xml;
   2. applicationId -> app.gentech.workspace;
   3. full rewrite of res/values/styles.xml and res/values-night/styles.xml
-     so windowBackground and windowSplashScreenBackground are #1B1A19
+     so windowBackground and windowSplashScreenBackground are #101012
      (warm charcoal, matches the in-app splash).
 
 Every step is safe to run repeatedly and never fails the build:
@@ -20,7 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 APP_LABEL = "GenTech Workspace"
 APPLICATION_ID = "app.gentech.workspace"
-SPLASH_BG = "#1B1A19"
+SPLASH_BG = "#101012"
 
 # Разрешения, добавляемые в AndroidManifest.xml (идемпотентно).
 PERMISSIONS = (

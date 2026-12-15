@@ -244,20 +244,20 @@ class _SplashScreenState extends State<SplashScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF1B1A19),
+      backgroundColor: const Color(0xFF101012),
       body: Center(
         child: Container(
           width: 104,
           height: 104,
           decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(28),
+            color: const Color(0xFF1C1C20),
+            borderRadius: BorderRadius.circular(24),
           ),
           child: const Center(
             child: Icon(
-              Icons.android,
+              Icons.auto_awesome,
               size: 52,
-              color: Color(0xFFD99A6C),
+              color: Color(0xFFE9A05C),
             ),
           ),
         ),

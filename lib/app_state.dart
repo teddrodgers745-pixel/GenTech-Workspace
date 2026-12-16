@@ -11,6 +11,7 @@ import 'core/auth/routerai_auth_service.dart';
 import 'core/catalog/provider_catalog_service.dart';
 import 'core/search/search_strategy.dart';
 import 'core/storage.dart';
+import 'core/chat_history.dart';
 import 'models.dart';
 import 'theme.dart';
 
@@ -680,28 +681,27 @@ class ChatStore extends ChangeNotifier {
   final List<Chat> chats = [];
   Chat? current;
 
+  ChatHistory? _history;
+  bool get recovering => _history?.recovering ?? false;
+
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();
-    final raw = p.getString('chats');
-    if (raw != null) {
-      try {
-        final list = jsonDecode(raw) as List;
-        chats
-          ..clear()
-          ..addAll(list
-              .map((e) => Chat.fromJson(Map<String, dynamic>.from(e as Map))));
-        chats.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-      } catch (_) {}
-    }
-    final cur = p.getString('currentChat');
+    final snapshot = ChatHistory.read(p);
+    _history = snapshot.history;
+    chats
+      ..clear()
+      ..addAll(snapshot.chats)
+      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    final cur = p.get('currentChat');
     current = chats.where((c) => c.id == cur).firstOrNull;
   }
 
   Future<void> save() async {
     final p = await SharedPreferences.getInstance();
-    await p.setString(
-        'chats', jsonEncode(chats.map((c) => c.toJson()).toList()));
-    await p.setString('currentChat', current?.id ?? '');
+    final history = _history ??= ChatHistory.read(p).history;
+    if (await history.write(p, chats)) {
+      await p.setString('currentChat', current?.id ?? '');
+    }
   }
 
   Chat createChat() {

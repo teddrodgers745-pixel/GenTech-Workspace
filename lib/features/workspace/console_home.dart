@@ -126,6 +126,14 @@ class ConsoleHome extends StatelessWidget {
                                 size: 16),
                             label: const Text('Все'))
                       ]),
+                      if (store.recovering)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Text(
+                            'Часть истории не удалось прочитать. Непрочитанные данные сохранены на устройстве.',
+                            style: TextStyle(color: p.accent, fontSize: 13),
+                          ),
+                        ),
                       if (store.chats.isEmpty)
                         Text('Ваши диалоги появятся здесь.',
                             style: TextStyle(color: p.muted, fontSize: 13)),

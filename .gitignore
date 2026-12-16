@@ -7,3 +7,10 @@ ios/
 .flutter-plugins-dependencies
 .idea/
 *.iml
+*.jks
+*.keystore
+*.p12
+*.pfx
+key.properties
+*.apk
+*.idsig

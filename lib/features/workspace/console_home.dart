@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import '../../app_state.dart';
 import '../../models.dart';
 import '../../theme.dart';
-import '../../widgets/theme_toggle_action.dart';
+import 'console_sky.dart';
 
 /// Presentation only: routing and request orchestration belong to WorkspaceScreen.
 class ConsoleHome extends StatelessWidget {
@@ -35,7 +35,7 @@ class ConsoleHome extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
       listenable: Listenable.merge([store, settings, presets]),
       builder: (context, _) {
-        final p = settings.palette;
+        final p = palettes.first;
         return Scaffold(
           appBar: AppBar(
               toolbarHeight: 68,
@@ -70,7 +70,6 @@ class ConsoleHome extends StatelessWidget {
                         ))),
               ]),
               actions: [
-                const ThemeToggleAction(),
                 IconButton(
                     tooltip: 'Открыть настройки',
                     onPressed: onSettings,
@@ -206,38 +205,8 @@ class ConsoleHome extends StatelessWidget {
       _ => 'Доброй ночи!',
     };
     return Stack(children: [
-      if (p.isDark)
-        Positioned.fill(
-            child: ShaderMask(
-          blendMode: BlendMode.dstIn,
-          shaderCallback: (rect) => const LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              Colors.transparent,
-              Colors.black,
-              Colors.black,
-              Colors.transparent
-            ],
-            stops: [0, .2, .55, 1],
-          ).createShader(rect),
-          child: Image.asset('assets/design/console_hero.jpg',
-              fit: BoxFit.cover,
-              alignment: Alignment.centerLeft,
-              excludeFromSemantics: true),
-        )),
-      Positioned.fill(
-          child: DecoratedBox(
-              decoration: BoxDecoration(
-                  gradient: LinearGradient(colors: [
-        p.bg,
-        p.bg.withValues(alpha: .91),
-        p.bg.withValues(alpha: .06)
-      ], stops: const [
-        0,
-        .44,
-        1
-      ])))),
+      const Positioned.fill(
+          child: RepaintBoundary(child: CustomPaint(painter: ConsoleSky()))),
       Padding(
           padding: const EdgeInsets.fromLTRB(8, 20, 8, 12),
           child:

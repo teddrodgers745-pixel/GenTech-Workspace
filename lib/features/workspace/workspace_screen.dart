@@ -6,6 +6,8 @@ import '../../screens/chat_screen.dart';
 import '../../screens/settings_screen.dart';
 import '../../screens/quick_access_sheet.dart';
 import '../../screens/presets_sheet.dart';
+import '../../theme.dart';
+import '../../widgets/theme_toggle_action.dart';
 import 'console_home.dart';
 import 'workspace_links.dart';
 import '../../screens/history_drawer.dart';
@@ -153,12 +155,25 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     _keys[index].currentState?.popUntil((r) => r.isFirst);
   }
 
-  void _openHomePage(Widget page) {
-    _keys[0].currentState?.push(MaterialPageRoute<void>(builder: (_) => page));
+  final _homeTheme = buildTheme(palettes.first);
+  bool _homePageOpen = false;
+
+  Future<void> _openHomePage(Widget page) async {
+    setState(() => _homePageOpen = true);
+    try {
+      await _keys[0]
+          .currentState!
+          .push(MaterialPageRoute<void>(builder: (_) => page));
+    } finally {
+      if (mounted) setState(() => _homePageOpen = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final home = _index == 0 && !_homePageOpen;
+    final palette = home ? palettes.first : settings.palette;
+    final theme = home ? _homeTheme : Theme.of(context);
     return WorkspaceLinks(
         returnToSource: _returnTabs.isEmpty ? null : () => _back(_index, null),
         openSettings: _settings,
@@ -167,6 +182,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         child: PopScope<Object?>(
             canPop: _returnTabs.isEmpty && !(_index == 4 && _inSettingsArea),
             child: Scaffold(
+              backgroundColor: palette.bg,
               body: IndexedStack(index: _index, children: [
                 for (var i = 0; i < _keys.length; i++)
                   if (_visited.contains(i))
@@ -194,66 +210,72 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                   else
                     const SizedBox.shrink(),
               ]),
-              bottomNavigationBar: NavigationBarTheme(
-                  data: Theme.of(context).navigationBarTheme.copyWith(
+              bottomNavigationBar: Theme(
+                  data: theme,
+                  child: NavigationBarTheme(
+                      data: theme.navigationBarTheme.copyWith(
                         height: 68,
-                        backgroundColor: settings.palette.bg,
+                        backgroundColor: palette.bg,
                         indicatorShape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(14),
                           side: BorderSide(
-                              color: settings.palette.accent
-                                  .withValues(alpha: .3)),
+                              color: palette.accent.withValues(alpha: .3)),
                         ),
                         iconTheme: WidgetStateProperty.resolveWith(
                             (states) => IconThemeData(
                                   color: states.contains(WidgetState.selected)
-                                      ? settings.palette.accent
-                                      : settings.palette.muted,
+                                      ? palette.accent
+                                      : palette.muted,
                                 )),
                         labelTextStyle: WidgetStateProperty.resolveWith(
                             (states) => TextStyle(
                                 color: states.contains(WidgetState.selected)
-                                    ? settings.palette.accent
-                                    : settings.palette.muted,
+                                    ? palette.accent
+                                    : palette.muted,
                                 fontSize: 10,
                                 fontWeight:
                                     states.contains(WidgetState.selected)
                                         ? FontWeight.w700
                                         : FontWeight.w500)),
                       ),
-                  child: NavigationBar(
-                    selectedIndex: _index,
-                    onDestinationSelected: (i) {
-                      _returnTabs.clear();
-                      if (i == _index) {
-                        _showTabRoot(i);
-                        if (i == 4) _settingsKey.currentState?.showArea(null);
-                      } else {
-                        _select(i);
-                      }
-                    },
-                    destinations: const [
-                      NavigationDestination(
-                          icon: Icon(Icons.home_outlined),
-                          selectedIcon: Icon(Icons.home_rounded),
-                          label: 'Главная'),
-                      NavigationDestination(
-                          icon: Icon(Icons.chat_bubble_outline), label: 'Чаты'),
-                      NavigationDestination(
-                          icon: Icon(Icons.photo_library_outlined),
-                          label: 'Галерея'),
-                      NavigationDestination(
-                          icon: Icon(Icons.extension_outlined), label: 'MCP'),
-                      NavigationDestination(
-                          icon: Icon(Icons.settings_outlined),
-                          label: 'Настройки'),
-                    ],
-                  )),
+                      child: NavigationBar(
+                        selectedIndex: _index,
+                        onDestinationSelected: (i) {
+                          _returnTabs.clear();
+                          if (i == _index) {
+                            _showTabRoot(i);
+                            if (i == 4)
+                              _settingsKey.currentState?.showArea(null);
+                          } else {
+                            _select(i);
+                          }
+                        },
+                        destinations: const [
+                          NavigationDestination(
+                              icon: Icon(Icons.home_outlined),
+                              selectedIcon: Icon(Icons.home_rounded),
+                              label: 'Главная'),
+                          NavigationDestination(
+                              icon: Icon(Icons.chat_bubble_outline),
+                              label: 'Чаты'),
+                          NavigationDestination(
+                              icon: Icon(Icons.photo_library_outlined),
+                              label: 'Галерея'),
+                          NavigationDestination(
+                              icon: Icon(Icons.extension_outlined),
+                              label: 'MCP'),
+                          NavigationDestination(
+                              icon: Icon(Icons.settings_outlined),
+                              label: 'Настройки'),
+                        ],
+                      ))),
             )));
   }
 
   Widget _home() => Builder(
-      builder: (context) => ConsoleHome(
+      builder: (context) => Theme(
+          data: _homeTheme,
+          child: ConsoleHome(
             prompt: _prompt,
             onSubmit: _submitHome,
             onNewChat: () => _openChat(null),
@@ -264,7 +286,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             onHistory: () => _showTabRoot(1),
             onSettings: () => _settings(null),
             onChat: (chat) => _openChat(chat),
-          ));
+          )));
 }
 
 /// Full history accessible from the workspace without opening an empty chat.
@@ -275,7 +297,8 @@ class _ChatHistoryScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Чаты')),
+      appBar: AppBar(
+          title: const Text('Чаты'), actions: const [ThemeToggleAction()]),
       floatingActionButton: FloatingActionButton(
         tooltip: 'Новый чат',
         onPressed: () => onChat(null),

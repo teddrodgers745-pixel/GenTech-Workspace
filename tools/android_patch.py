@@ -65,6 +65,33 @@ def patch_manifest() -> None:
         text,
         count=1,
     )
+    # Device-bound Keystore keys do not follow Auto Backup or device transfer.
+    for attr, resource in (
+        ("fullBackupContent", "workspace_backup"),
+        ("dataExtractionRules", "workspace_transfer"),
+    ):
+        value = f'android:{attr}="@xml/{resource}"'
+        if f"android:{attr}=" in text:
+            text = re.sub(rf'android:{attr}="[^"]*"', value, text, count=1)
+        else:
+            text = text.replace("<application", f"<application {value}", 1)
+    xml = path.parent / "res" / "xml"
+    xml.mkdir(parents=True, exist_ok=True)
+    exclusions = "".join(
+        f'    <exclude domain="sharedpref" path="{name}.xml"/>\n'
+        for name in ("FlutterSecureStorage", "FlutterSecureKeyStorage")
+    )
+    (xml / "workspace_backup.xml").write_text(
+        f"<full-backup-content>\n{exclusions}</full-backup-content>\n",
+        encoding="utf-8",
+    )
+    (xml / "workspace_transfer.xml").write_text(
+        "<data-extraction-rules>\n"
+        f"  <cloud-backup>\n{exclusions}  </cloud-backup>\n"
+        f"  <device-transfer>\n{exclusions}  </device-transfer>\n"
+        "</data-extraction-rules>\n",
+        encoding="utf-8",
+    )
     path.write_text(text, encoding="utf-8")
     print("android_patch: manifest patched (permissions + label)")
 

@@ -4,6 +4,7 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'credential_vault.dart';
 import '../models/chat.dart';
 import '../models/mcp_server.dart';
 import '../models/preset.dart';
@@ -11,17 +12,21 @@ import '../models/provider.dart';
 import '../models/tool.dart';
 
 class Storage {
+  Storage({VaultBackend? backend})
+      : vault = CredentialVault(backend ?? PlatformVault());
+
+  final CredentialVault vault;
   SharedPreferences? _prefs;
 
   Future<void> init() async {
-    try {
-      _prefs = await SharedPreferences.getInstance();
-    } catch (_) {
-      _prefs = null;
-    }
+    final prefs = await SharedPreferences.getInstance();
+    await vault.initialize(prefs);
+    _prefs = prefs;
   }
 
   Future<String?> getString(String key) async {
+    if (CredentialVault.fields.contains(key)) return vault.read(key);
+    if (CredentialVault.obsolete.contains(key)) return null;
     try {
       return _prefs?.getString(key);
     } catch (_) {
@@ -30,6 +35,8 @@ class Storage {
   }
 
   Future<bool> setString(String key, String value) async {
+    if (CredentialVault.fields.contains(key)) return vault.update({key: value});
+    if (CredentialVault.obsolete.contains(key)) return false;
     try {
       return await _prefs?.setString(key, value) ?? false;
     } catch (_) {
@@ -40,7 +47,7 @@ class Storage {
   // Provider methods
   Future<Provider?> getProvider() async {
     try {
-      final s = _prefs?.getString('provider');
+      final s = await getString('provider');
       if (s == null) return null;
       final map = jsonDecode(s) as Map<String, dynamic>;
       return Provider.fromJson(map);
@@ -49,18 +56,13 @@ class Storage {
     }
   }
 
-  Future<bool> setProvider(Provider provider) async {
-    try {
-      return await _prefs?.setString('provider', jsonEncode(provider.toJson())) ?? false;
-    } catch (_) {
-      return false;
-    }
-  }
+  Future<bool> setProvider(Provider provider) =>
+      setString('provider', jsonEncode(provider.toJson()));
 
   // Preset methods
   Future<List<Preset>> getPresets() async {
     try {
-      final s = _prefs?.getString('presets');
+      final s = await getString('presets');
       if (s == null) return [];
       final list = jsonDecode(s) as List;
       return list
@@ -71,17 +73,8 @@ class Storage {
     }
   }
 
-  Future<bool> setPresets(List<Preset> presets) async {
-    try {
-      return await _prefs?.setString(
-            'presets',
-            jsonEncode(presets.map((p) => p.toJson()).toList()),
-          ) ??
-          false;
-    } catch (_) {
-      return false;
-    }
-  }
+  Future<bool> setPresets(List<Preset> presets) =>
+      setString('presets', jsonEncode(presets.map((p) => p.toJson()).toList()));
 
   Future<String?> getActivePresetId() async {
     try {
@@ -110,30 +103,22 @@ class Storage {
   }
 
   // Tool methods
-  Future<List<Tool>> getTools() async {
+  Future<List<Tool>> getTools({bool strict = false}) async {
     try {
-      final s = _prefs?.getString('tools');
+      final s = await getString('tools');
       if (s == null) return [];
       final list = jsonDecode(s) as List;
       return list
           .map((e) => Tool.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList();
     } catch (_) {
+      if (strict) rethrow;
       return [];
     }
   }
 
-  Future<bool> setTools(List<Tool> tools) async {
-    try {
-      return await _prefs?.setString(
-            'tools',
-            jsonEncode(tools.map((t) => t.toJson()).toList()),
-          ) ??
-          false;
-    } catch (_) {
-      return false;
-    }
-  }
+  Future<bool> setTools(List<Tool> tools) =>
+      setString('tools', jsonEncode(tools.map((t) => t.toJson()).toList()));
 
   // Chat list methods
   Future<List<Chat>> getChats() async {
@@ -181,7 +166,7 @@ class Storage {
   // MCP server methods
   Future<List<McpServer>> getMcpServers() async {
     try {
-      final s = _prefs?.getString('mcp_servers');
+      final s = await getString('mcp_servers');
       if (s == null) return [];
       final list = jsonDecode(s) as List;
       return list
@@ -192,17 +177,8 @@ class Storage {
     }
   }
 
-  Future<bool> setMcpServers(List<McpServer> servers) async {
-    try {
-      return await _prefs?.setString(
-            'mcp_servers',
-            jsonEncode(servers.map((m) => m.toJson()).toList()),
-          ) ??
-          false;
-    } catch (_) {
-      return false;
-    }
-  }
+  Future<bool> setMcpServers(List<McpServer> servers) => setString(
+      'mcp_servers', jsonEncode(servers.map((m) => m.toJson()).toList()));
 }
 
 final storage = Storage();

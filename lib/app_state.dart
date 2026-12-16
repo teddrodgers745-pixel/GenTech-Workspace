@@ -246,6 +246,21 @@ class PresetStore extends ChangeNotifier {
     );
   }
 
+  Future<void> clearCredential(String token) async {
+    if (token.trim().isEmpty) return;
+    var changed = false;
+    for (final preset in _items) {
+      if (preset.apiKey.trim() == token.trim()) {
+        preset.apiKey = '';
+        changed = true;
+      }
+    }
+    if (changed) {
+      await _persist();
+      notifyListeners();
+    }
+  }
+
   Future<void> setActive(String id) async {
     if (byId(id) == null) return;
     _activeId = id;
@@ -271,7 +286,7 @@ class PresetStore extends ChangeNotifier {
   }
 
   /// Обновляет модель активного пресета и сохраняет его в
-  /// SharedPreferences. Пресет — единственный источник истины для модели;
+  /// защищённом хранилище. Пресет — единственный источник истины для модели;
   /// вызывается из ActiveModelController.setModel и из быстрых смен
   /// модели в интерфейсе.
   ///
@@ -286,7 +301,7 @@ class PresetStore extends ChangeNotifier {
   }
 
   /// Обновляет тумблер «Поток (Stream)» активного пресета и сохраняет
-  /// его в SharedPreferences. Если активного пресета нет, создаётся
+  /// его в защищённом хранилище. Если активного пресета нет, создаётся
   /// системный дефолтный — как у updateActivePresetModel.
   Future<void> updateActivePresetStream(bool value) async {
     final pr = active ?? _ensureDefaultPreset();
@@ -418,8 +433,8 @@ class AppSettings extends ChangeNotifier {
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();
     _prefs = p;
-    apiKey = p.getString('apiKey') ?? apiKey;
-    baseUrl = p.getString('baseUrl') ?? baseUrl;
+    apiKey = storage.vault.read('apiKey') ?? apiKey;
+    baseUrl = storage.vault.read('baseUrl') ?? baseUrl;
     model = p.getString('model') ?? model;
     systemPrompt = p.getString('systemPrompt') ?? systemPrompt;
     final savedPalette = p.getString('paletteId');
@@ -436,7 +451,7 @@ class AppSettings extends ChangeNotifier {
     webSearchMode = p.getString('webSearchMode') ?? 'off';
     final rawSearchMode = p.getString('searchMode') ?? 'off';
     searchMode = SearchModes.isKnownId(rawSearchMode) ? rawSearchMode : 'off';
-    customSearchApiKey = p.getString('customSearchApiKey') ?? '';
+    customSearchApiKey = storage.vault.read('customSearchApiKey') ?? '';
     searchToolModel = p.getString('searchToolModel') ?? '';
     webSearchSupported = p.getBool('webSearchSupported') ?? false;
     providerSearchSupported =
@@ -467,8 +482,11 @@ class AppSettings extends ChangeNotifier {
   Future<void> _persist() async {
     final p = _prefs;
     if (p == null) return;
-    await p.setString('apiKey', apiKey);
-    await p.setString('baseUrl', baseUrl);
+    await storage.vault.update({
+      'apiKey': apiKey,
+      'baseUrl': baseUrl,
+      'customSearchApiKey': customSearchApiKey,
+    });
     await p.setString('model', model);
     await p.setString('systemPrompt', systemPrompt);
     await p.setString('bodyFont', bodyFont);
@@ -481,7 +499,6 @@ class AppSettings extends ChangeNotifier {
     await p.setBool('webSearchEnabled', webSearchEnabled);
     await p.setString('webSearchMode', webSearchMode);
     await p.setString('searchMode', searchMode);
-    await p.setString('customSearchApiKey', customSearchApiKey);
     await p.setString('searchToolModel', searchToolModel);
     await p.setBool('webSearchSupported', webSearchSupported);
     await p.setBool('isProviderSearchSupported', providerSearchSupported);

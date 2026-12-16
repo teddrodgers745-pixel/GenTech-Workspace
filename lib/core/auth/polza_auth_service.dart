@@ -161,8 +161,7 @@ class SecureTokenStore {
   }
 
   Future<void> clear() async {
-    await storage.setString(_kAccessKey, '');
-    await storage.setString(_kAccountKey, '');
+    await storage.vault.update({_kAccessKey: '', _kAccountKey: ''});
   }
 }
 
@@ -176,11 +175,6 @@ class PolzaAuthService extends ChangeNotifier {
 
   /// Имя приложения, которое Polza ожидает в параметре app_name.
   static const String appName = 'GenTech Chat';
-
-  /// Ключи OAuth-отладки; их читает секция PolzaAuthSection.
-  static const String debugRawKey = 'polza_oauth_debug_raw';
-  static const String debugParsedKey = 'polza_oauth_debug_parsed';
-  static const String debugErrorKey = 'polza_oauth_debug_error';
 
   final SecureTokenStore _tokenStore = SecureTokenStore();
   final Dio _dio = Dio(
@@ -316,8 +310,6 @@ class PolzaAuthService extends ChangeNotifier {
         'app_name': appName,
       },
     );
-
-    debugPrint('[PolzaAuth] Opening authorize URL: $authUri');
 
     try {
       final launched = await launchUrl(
@@ -461,11 +453,6 @@ class PolzaAuthService extends ChangeNotifier {
     final callbackUrl = _pendingRedirectUri ?? '';
     final codeVerifier = pkce?.codeVerifier ?? '';
 
-    debugPrint(
-      '[PolzaAuth] Exchanging code. callback_url: $callbackUrl, '
-      'code_verifier length: ${codeVerifier.length}',
-    );
-
     if (callbackUrl.isEmpty || codeVerifier.isEmpty) {
       _isExchanging = false;
       cancelAuthFlow(error: 'PKCE-сессия истекла. Запустите вход заново.');
@@ -503,7 +490,6 @@ class PolzaAuthService extends ChangeNotifier {
           (body.contains('redirect_uri') ||
               body.contains('invalid_request') ||
               body.contains('grant_type'))) {
-        debugPrint('[PolzaAuth] Retrying token exchange with form-urlencoded...');
         final fallbackPayload = <String, String>{
           'grant_type': 'authorization_code',
           'code': code,
@@ -531,9 +517,6 @@ class PolzaAuthService extends ChangeNotifier {
         }
       }
 
-      debugPrint('[PolzaAuth] /auth/token -> HTTP $status: '
-          '${body.length > 500 ? '${body.substring(0, 500)}…' : body}');
-
       if (status >= 200 && status < 300) {
         Map<String, dynamic> data = <String, dynamic>{};
         try {
@@ -555,31 +538,27 @@ class PolzaAuthService extends ChangeNotifier {
         final userId = (data['user_id'] ?? data['id'] ?? '').toString().trim();
 
         if (key.startsWith('pza_')) {
-          await _saveDebug(raw: body, parsed: key, error: '');
           _isExchanging = false;
           return _finalizeLogin(accessToken: key, userId: userId);
         }
 
-        await _saveDebug(raw: body, parsed: key, error: 'HTTP $status');
         _isExchanging = false;
         cancelAuthFlow(
           error: 'Сервер Polza вернул ответ без ключа pza_. '
-              'HTTP $status: ${_clip(body)}',
+              'HTTP $status.',
         );
         return false;
       }
 
-      await _saveDebug(raw: body, parsed: '', error: 'HTTP $status');
       _isExchanging = false;
       cancelAuthFlow(
         error: 'Не удалось обменять код авторизации на токен Polza AI. '
-            'HTTP $status: ${_clip(body)}',
+            'HTTP $status.',
       );
       return false;
     } catch (e) {
       _isExchanging = false;
       final dns = NetworkDiagnostics.isDnsFailure(e);
-      await _saveDebug(raw: dns ? 'DNS: polza.ai' : e.runtimeType.toString(), parsed: '', error: 'network');
       cancelAuthFlow(
         error: dns
             ? 'Не удалось определить IP-адрес polza.ai. Проверьте VPN, '
@@ -589,25 +568,6 @@ class PolzaAuthService extends ChangeNotifier {
       );
       return false;
     }
-  }
-
-  /// Обрезка сырого тела для сообщения об ошибке (читаемость в UI).
-  static String _clip(String raw) {
-    final t = raw.replaceAll('\n', ' ').trim();
-    return t.length > 800 ? '${t.substring(0, 800)}…' : t;
-  }
-
-  /// Запись OAuth-отладки в хранилище (её читает PolzaAuthSection).
-  Future<void> _saveDebug({
-    required String raw,
-    required String parsed,
-    required String error,
-  }) async {
-    try {
-      await storage.setString(debugRawKey, raw);
-      await storage.setString(debugParsedKey, parsed);
-      await storage.setString(debugErrorKey, error);
-    } catch (_) {}
   }
 
   /// Ручное завершение входа: ссылка редиректа, код либо ключ.
@@ -855,11 +815,13 @@ class PolzaAuthService extends ChangeNotifier {
     _errorMessage = null;
     _status = PolzaAuthStatus.unauthenticated;
     await _tokenStore.clear();
+    if (oldToken != null) await presets.clearCredential(oldToken);
 
     if (oldToken != null &&
         oldToken.isNotEmpty &&
         settings.apiKey.trim() == oldToken.trim()) {
       settings.setConnection(key: '');
+      await settings.saveNow();
     }
     notifyListeners();
   }

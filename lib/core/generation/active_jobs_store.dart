@@ -2,12 +2,12 @@
 
 import 'dart:convert';
 
-import 'package:shared_preferences/shared_preferences.dart';
+import '../storage.dart';
 
 /// Запись асинхронной задачи генерации (видео), которая переживает
 /// перезапуск приложения: идентификатор задачи у провайдера, адрес
 /// и ключ провайдера, модель, промпт и текущий прогресс. Хранится
-/// в SharedPreferences, чтобы после перезапуска опрос можно было
+/// в защищённом хранилище, чтобы после перезапуска опрос можно было
 /// продолжить с того же места.
 class AsyncJobRecord {
   /// Идентификатор задачи у провайдера.
@@ -58,9 +58,8 @@ class AsyncJobRecord {
         model: (j['model'] as String?) ?? '',
         prompt: (j['prompt'] as String?) ?? '',
         progress: (j['progress'] as num?)?.toDouble() ?? 0,
-        createdAt:
-            DateTime.tryParse((j['createdAt'] as String?) ?? '') ??
-                DateTime.now(),
+        createdAt: DateTime.tryParse((j['createdAt'] as String?) ?? '') ??
+            DateTime.now(),
       );
 }
 
@@ -74,13 +73,16 @@ class ActiveJobsStore {
   static const String _key = 'active_async_jobs';
 
   /// Все сохранённые задачи (в порядке добавления).
-  Future<List<AsyncJobRecord>> loadAll() async {
+  Future<List<AsyncJobRecord>> loadAll() async => _current();
+
+  // Read and enqueue each mutation synchronously. Two simultaneous jobs must
+  // not both append to the same previous snapshot.
+  List<AsyncJobRecord> _current() {
     try {
-      final p = await SharedPreferences.getInstance();
-      final raw = p.getString(_key);
-      if (raw == null || raw.isEmpty) return const <AsyncJobRecord>[];
+      final raw = storage.vault.read(_key);
+      if (raw == null || raw.isEmpty) return <AsyncJobRecord>[];
       final decoded = jsonDecode(raw);
-      if (decoded is! List) return const <AsyncJobRecord>[];
+      if (decoded is! List) return <AsyncJobRecord>[];
       final out = <AsyncJobRecord>[];
       for (final e in decoded) {
         if (e is! Map) continue;
@@ -92,14 +94,13 @@ class ActiveJobsStore {
       }
       return out;
     } catch (_) {
-      return const <AsyncJobRecord>[];
+      return <AsyncJobRecord>[];
     }
   }
 
   Future<void> _persist(List<AsyncJobRecord> jobs) async {
     try {
-      final p = await SharedPreferences.getInstance();
-      await p.setString(
+      await storage.setString(
         _key,
         jsonEncode(jobs.map((j) => j.toJson()).toList()),
       );
@@ -110,7 +111,7 @@ class ActiveJobsStore {
 
   /// Добавляет задачу либо обновляет существующую с тем же jobId.
   Future<void> save(AsyncJobRecord record) async {
-    final jobs = await loadAll();
+    final jobs = _current();
     final i = jobs.indexWhere((j) => j.jobId == record.jobId);
     if (i >= 0) {
       jobs[i] = record;
@@ -122,7 +123,7 @@ class ActiveJobsStore {
 
   /// Обновляет прогресс задачи (запись создаётся заново: поля final).
   Future<void> updateProgress(String jobId, double progress) async {
-    final jobs = await loadAll();
+    final jobs = _current();
     final i = jobs.indexWhere((j) => j.jobId == jobId);
     if (i < 0) return;
     final old = jobs[i];
@@ -140,7 +141,7 @@ class ActiveJobsStore {
 
   /// Удаляет задачу из хранилища (успех, ошибка либо отмена).
   Future<void> remove(String jobId) async {
-    final jobs = await loadAll();
+    final jobs = _current();
     final before = jobs.length;
     jobs.removeWhere((j) => j.jobId == jobId);
     if (jobs.length != before) await _persist(jobs);

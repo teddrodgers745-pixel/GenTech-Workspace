@@ -26,7 +26,20 @@ Future<void> main() async {
       await rootBundle.loadString('assets/fonts/OFL.txt'),
     );
   });
-  await storage.init();
+  await _startWorkspace();
+}
+
+Future<void> _startWorkspace() async {
+  try {
+    await storage.init();
+  } catch (_) {
+    runApp(MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: buildTheme(palettes.first),
+      home: const _VaultRetry(),
+    ));
+    return;
+  }
   await settings.load();
   await store.load();
   await presets.load();
@@ -103,7 +116,7 @@ Future<void> _syncReasoningCapabilities() async {
 /// поэтому пользовательские инструменты никогда не перезаписываются.
 Future<void> _seedDefaultTools() async {
   try {
-    final tools = await storage.getTools();
+    final tools = await storage.getTools(strict: true);
     final names = <String>{for (final t in tools) t.name};
     final defaults = <Tool>[
       Tool(
@@ -201,6 +214,49 @@ Future<void> _seedDefaultTools() async {
   }
 }
 
+class _VaultRetry extends StatefulWidget {
+  const _VaultRetry();
+
+  @override
+  State<_VaultRetry> createState() => _VaultRetryState();
+}
+
+class _VaultRetryState extends State<_VaultRetry> {
+  bool _busy = false;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: SafeArea(
+            child: Center(
+                child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.lock_outline,
+                color: Theme.of(context).colorScheme.primary, size: 40),
+            const SizedBox(height: 16),
+            Text('Не удалось открыть защищённое хранилище',
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 12),
+            const Text(
+                'Проверьте, что устройство разблокировано и есть свободное место. Не очищайте данные приложения.',
+                textAlign: TextAlign.center),
+            const SizedBox(height: 20),
+            FilledButton(
+              onPressed: _busy
+                  ? null
+                  : () async {
+                      setState(() => _busy = true);
+                      await _startWorkspace();
+                      if (mounted) setState(() => _busy = false);
+                    },
+              child: const Text('Повторить'),
+            ),
+          ]),
+        ))),
+      );
+}
+
 class GenTechChatApp extends StatelessWidget {
   const GenTechChatApp({super.key});
 
@@ -213,6 +269,27 @@ class GenTechChatApp extends StatelessWidget {
           title: 'GenTech Workspace',
           debugShowCheckedModeBanner: false,
           theme: buildTheme(settings.palette),
+          builder: (context, navigator) => ValueListenableBuilder<bool>(
+            valueListenable: storage.vault.unsaved,
+            child: navigator,
+            builder: (context, failed, child) => Column(children: [
+              if (failed)
+                Material(
+                  color: Theme.of(context).colorScheme.errorContainer,
+                  child: SafeArea(
+                      bottom: false,
+                      child: ListTile(
+                        title: const Text(
+                            'Изменения не сохранены. Повторите запись до выхода из приложения.'),
+                        trailing: TextButton(
+                          onPressed: storage.vault.flush,
+                          child: const Text('Повторить'),
+                        ),
+                      )),
+                ),
+              Expanded(child: child!),
+            ]),
+          ),
           home: const SplashScreen(),
         );
       },

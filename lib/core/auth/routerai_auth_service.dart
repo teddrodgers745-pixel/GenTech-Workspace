@@ -88,8 +88,7 @@ class RouterAiTokenStore {
   }
 
   Future<void> clear() async {
-    await storage.setString(_kAccessKey, '');
-    await storage.setString(_kAccountKey, '');
+    await storage.vault.update({_kAccessKey: '', _kAccountKey: ''});
   }
 }
 
@@ -110,11 +109,6 @@ class RouterAiAuthService extends ChangeNotifier {
 
   /// Имя приложения, которое RouterAI ожидает в параметре app_name.
   static const String appName = 'GenTech Chat';
-
-  /// Ключи OAuth-отладки; их читает RouterAiAuthSection.
-  static const String debugRawKey = 'routerai_oauth_debug_raw';
-  static const String debugParsedKey = 'routerai_oauth_debug_parsed';
-  static const String debugErrorKey = 'routerai_oauth_debug_error';
 
   final RouterAiTokenStore _tokenStore = RouterAiTokenStore();
   final Dio _dio = Dio(
@@ -246,8 +240,6 @@ class RouterAiAuthService extends ChangeNotifier {
         'app_name': appName,
       },
     );
-
-    debugPrint('[RouterAiAuth] Opening authorize URL: $authUri');
 
     try {
       final launched = await launchUrl(
@@ -393,11 +385,6 @@ class RouterAiAuthService extends ChangeNotifier {
     final callbackUrl = _pendingRedirectUri ?? '';
     final codeVerifier = pkce?.codeVerifier ?? '';
 
-    debugPrint(
-      '[RouterAiAuth] Exchanging code. callback_url: $callbackUrl, '
-      'code_verifier length: ${codeVerifier.length}',
-    );
-
     if (callbackUrl.isEmpty || codeVerifier.isEmpty) {
       _isExchanging = false;
       cancelAuthFlow(error: 'PKCE-сессия истекла. Запустите вход заново.');
@@ -433,8 +420,6 @@ class RouterAiAuthService extends ChangeNotifier {
       if (status == 400 &&
           (body.contains('redirect_uri') ||
               body.contains('invalid_request'))) {
-        debugPrint(
-            '[RouterAiAuth] Retrying token exchange with form-urlencoded...');
         final retryRes = await _dio.post<String>(
           routeraiTokenEndpoint,
           data: <String, String>{
@@ -456,9 +441,6 @@ class RouterAiAuthService extends ChangeNotifier {
         }
       }
 
-      debugPrint('[RouterAiAuth] /auth/keys -> HTTP $status: '
-          '${body.length > 500 ? '${body.substring(0, 500)}…' : body}');
-
       if (status >= 200 && status < 300) {
         Map<String, dynamic> data = <String, dynamic>{};
         try {
@@ -479,54 +461,31 @@ class RouterAiAuthService extends ChangeNotifier {
             (data['user_id'] ?? data['id'] ?? '').toString().trim();
 
         if (key.startsWith('sk-')) {
-          await _saveDebug(raw: body, parsed: key, error: '');
           _isExchanging = false;
           return _finalizeLogin(accessToken: key, userId: userId);
         }
 
-        await _saveDebug(raw: body, parsed: key, error: 'HTTP $status');
         _isExchanging = false;
         cancelAuthFlow(
           error: 'Сервер RouterAI вернул ответ без ключа sk-. '
-              'HTTP $status: ${_clip(body)}',
+              'HTTP $status.',
         );
         return false;
       }
 
-      await _saveDebug(raw: body, parsed: '', error: 'HTTP $status');
       _isExchanging = false;
       cancelAuthFlow(
         error: 'Не удалось обменять код авторизации на ключ RouterAI. '
-            'HTTP $status: ${_clip(body)}',
+            'HTTP $status.',
       );
       return false;
     } catch (e) {
       _isExchanging = false;
-      await _saveDebug(raw: e.toString(), parsed: '', error: 'network');
       cancelAuthFlow(
-        error: 'Сетевая ошибка при обмене кода PKCE на ключ RouterAI: $e',
+        error: 'Сетевая ошибка при обмене кода PKCE на ключ RouterAI. Проверьте подключение.',
       );
       return false;
     }
-  }
-
-  /// Обрезка сырого тела для сообщения об ошибке (читаемость в UI).
-  static String _clip(String raw) {
-    final t = raw.replaceAll('\n', ' ').trim();
-    return t.length > 800 ? '${t.substring(0, 800)}…' : t;
-  }
-
-  /// Запись OAuth-отладки в хранилище (её читает RouterAiAuthSection).
-  Future<void> _saveDebug({
-    required String raw,
-    required String parsed,
-    required String error,
-  }) async {
-    try {
-      await storage.setString(debugRawKey, raw);
-      await storage.setString(debugParsedKey, parsed);
-      await storage.setString(debugErrorKey, error);
-    } catch (_) {}
   }
 
   /// Ручное завершение входа: ссылка редиректа, код либо ключ.
@@ -645,6 +604,7 @@ class RouterAiAuthService extends ChangeNotifier {
     _errorMessage = null;
     _status = RouterAiAuthStatus.unauthenticated;
     await _tokenStore.clear();
+    if (oldToken != null) await presets.clearCredential(oldToken);
 
     // Если в настройках лежал именно этот RouterAI-ключ — убираем его,
     // чтобы запросы не уходили с протухшим ключом.
@@ -652,6 +612,7 @@ class RouterAiAuthService extends ChangeNotifier {
         oldToken.isNotEmpty &&
         settings.apiKey.trim() == oldToken.trim()) {
       settings.setConnection(key: '');
+      await settings.saveNow();
     }
     notifyListeners();
   }

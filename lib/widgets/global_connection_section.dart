@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
 import '../app_state.dart';
+import '../core/storage.dart';
 import '../models.dart';
 // ignore: unused_import
 import '../core/auth/polza_auth_service.dart';
@@ -98,7 +99,9 @@ class _GlobalConnectionSectionState extends State<GlobalConnectionSection> {
       _url.clear();
       _key.clear();
       _connectionChanged();
-      _snack('Подключение сохранено в профилях и выбрано');
+      _snack(storage.vault.unsaved.value
+          ? 'Профиль выбран в памяти. Повторите запись в хранилище.'
+          : 'Подключение сохранено в профилях и выбрано');
     } catch (_) {
       if (mounted) _snack('Не удалось сохранить подключение');
     } finally {

@@ -9,6 +9,7 @@ import '../../models/mcp_server.dart';
 import '../../models/tool.dart';
 import '../../services/mcp_client.dart';
 import '../../theme.dart';
+import '../../widgets/theme_toggle_action.dart';
 
 /// Экран управления MCP-серверами: список, добавление, редактирование
 /// и удаление. Готовый коннектор подключается одной кнопкой: сервер
@@ -222,7 +223,7 @@ class _McpScreenState extends State<McpScreen> {
 
   Widget _buildContent(BuildContext context, Palette p) {
     return Scaffold(
-      appBar: AppBar(leading: WorkspaceLinks.backButton(context), title: const Text('MCP-серверы')),
+      appBar: AppBar(actions: const [ThemeToggleAction()], leading: WorkspaceLinks.backButton(context), title: const Text('MCP-серверы')),
       body: SafeArea(
         child: Column(
           children: [

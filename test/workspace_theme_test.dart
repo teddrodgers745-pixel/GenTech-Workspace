@@ -77,10 +77,25 @@ void main() {
     await tab('MCP');
     await tab('Главная');
     final toggle = find.byType(ThemeToggleAction);
+    expect(toggle, findsNothing);
+    await tab('Чаты');
     for (final id in ['sepia', 'amoled', 'light', 'dark']) {
       await tester.tap(toggle);
       await tester.pumpAndSettle();
       expect(settings.paletteId, id);
+      await tab('Главная');
+      expect(toggle, findsNothing);
+      expect(
+          Theme.of(tester.element(find.text('Workspace'))).colorScheme.surface,
+          palettes.first.bg);
+      expect(
+          NavigationBarTheme.of(tester.element(find.byType(NavigationBar)))
+              .backgroundColor,
+          palettes.first.bg);
+      await tab('Чаты');
+      expect(settings.paletteId, id);
+      expect(Theme.of(tester.element(toggle)).colorScheme.surface,
+          settings.palette.bg);
     }
     await tester.longPress(toggle);
     await tester.pumpAndSettle();
@@ -90,7 +105,24 @@ void main() {
     await tester.tap(find.text('Светлая'));
     await tester.pumpAndSettle();
     expect(settings.paletteId, 'light');
+    await tab('Главная');
+    await tester.tap(find.text('Инструменты'));
+    await tester.pumpAndSettle();
+    expect(Theme.of(tester.element(toggle)).colorScheme.surface,
+        settings.palette.bg);
+    expect(
+        NavigationBarTheme.of(tester.element(find.byType(NavigationBar)))
+            .backgroundColor,
+        settings.palette.bg);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(toggle, findsNothing);
+    expect(
+        NavigationBarTheme.of(tester.element(find.byType(NavigationBar)))
+            .backgroundColor,
+        palettes.first.bg);
     await tab('MCP');
+    expect(toggle, findsOneWidget);
     final tile =
         tester.widget<SwitchListTile>(find.byType(SwitchListTile).first);
     expect((tile.subtitle! as Text).style!.color, settings.palette.muted);

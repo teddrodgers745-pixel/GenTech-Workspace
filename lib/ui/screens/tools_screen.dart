@@ -6,6 +6,7 @@ import '../../app_state.dart';
 import '../../core/storage.dart';
 import '../../models/tool.dart';
 import '../../theme.dart';
+import '../../widgets/theme_toggle_action.dart';
 import 'tool_edit_screen.dart';
 
 /// Реестр инструментов: список, добавление, редактирование, удаление.
@@ -77,7 +78,7 @@ class _ToolsScreenState extends State<ToolsScreen> {
 
   Widget _buildContent(BuildContext context, Palette p) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Инструменты')),
+      appBar: AppBar(actions: const [ThemeToggleAction()], title: const Text('Инструменты')),
       body: SafeArea(
         child: Column(
           children: [

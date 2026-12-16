@@ -4,6 +4,25 @@ import 'package:gentech_workspace/features/workspace/workspace_screen.dart';
 import 'package:gentech_workspace/theme.dart';
 
 void main() {
+  testWidgets('Large text keeps both model actions readable on a narrow phone',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 740));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MaterialApp(
+      theme: buildTheme(palettes[1]),
+      home: const MediaQuery(
+          data: MediaQueryData(
+              size: Size(320, 740), textScaler: TextScaler.linear(1.35)),
+          child: WorkspaceScreen()),
+    ));
+    await tester.pumpAndSettle();
+    final connect = find.text('Подключить модель');
+    final presets = find.text('Пресеты');
+    expect(tester.getTopLeft(presets).dy,
+        greaterThan(tester.getBottomLeft(connect).dy));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('workspace displays real navigation on a narrow phone',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(360, 800));

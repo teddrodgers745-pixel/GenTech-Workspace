@@ -242,8 +242,10 @@ class ConsoleHome extends StatelessWidget {
 
   Widget _model(Palette p) {
     final id = settings.currentModelId;
+    final style =
+        TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.text);
     Widget chip(IconData icon, String label, VoidCallback action,
-            {bool expand = false}) =>
+            {bool expand = false, bool stacked = false}) =>
         Material(
             color: p.card,
             borderRadius: BorderRadius.circular(24),
@@ -258,24 +260,40 @@ class ConsoleHome extends StatelessWidget {
                       const SizedBox(width: 6),
                       Flexible(
                           child: Text(label,
-                              maxLines: 1,
+                              maxLines: stacked ? 2 : 1,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: p.text))),
+                              style: style)),
                       if (expand)
                         Icon(Icons.expand_more, size: 17, color: p.muted),
                     ]))));
-    return Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-      Flexible(
-          flex: 2,
-          child: chip(Icons.memory_rounded,
-              id.isEmpty ? 'Подключить модель' : 'Модель: $id', onModels,
-              expand: true)),
-      const SizedBox(width: 8),
-      Flexible(child: chip(Icons.bolt_outlined, 'Пресеты', onPresets)),
-    ]);
+    return LayoutBuilder(builder: (context, constraints) {
+      // Both labels must fit at the user's text scale before sharing a row.
+      const connect = 'Подключить модель';
+      const presetsLabel = 'Пресеты';
+      final labels = TextPainter(
+        text: TextSpan(
+            text: '$connect$presetsLabel',
+            style: DefaultTextStyle.of(context).style.merge(style)),
+        textScaler: MediaQuery.textScalerOf(context),
+        textDirection: Directionality.of(context),
+      )..layout();
+      const chrome = 2 * (24 + 19 + 6) + 17 + 8;
+      final stacked = constraints.maxWidth < labels.width.ceil() + chrome;
+      labels.dispose();
+      final model = chip(
+          Icons.memory_rounded, id.isEmpty ? connect : 'Модель: $id', onModels,
+          expand: true, stacked: stacked);
+      final preset =
+          chip(Icons.bolt_outlined, presetsLabel, onPresets, stacked: stacked);
+      if (stacked) {
+        return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [model, const SizedBox(height: 8), preset]);
+      }
+      return Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [Flexible(child: model), const SizedBox(width: 8), preset]);
+    });
   }
 
   Widget _tile(BuildContext context, Palette p, double width, IconData icon,

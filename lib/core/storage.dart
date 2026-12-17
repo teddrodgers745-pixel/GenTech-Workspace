@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'credential_vault.dart';
+import 'chat_history.dart';
 import '../models/chat.dart';
 import '../models/mcp_server.dart';
 import '../models/preset.dart';
@@ -123,12 +124,8 @@ class Storage {
   // Chat list methods
   Future<List<Chat>> getChats() async {
     try {
-      final s = _prefs?.getString('chats');
-      if (s == null) return [];
-      final list = jsonDecode(s) as List;
-      return list
-          .map((e) => Chat.fromJson(Map<String, dynamic>.from(e as Map)))
-          .toList();
+      final prefs = _prefs;
+      return prefs == null ? [] : ChatHistory.read(prefs).chats;
     } catch (_) {
       return [];
     }
@@ -136,11 +133,9 @@ class Storage {
 
   Future<bool> setChats(List<Chat> chats) async {
     try {
-      return await _prefs?.setString(
-            'chats',
-            jsonEncode(chats.map((c) => c.toJson()).toList()),
-          ) ??
-          false;
+      final prefs = _prefs;
+      return prefs != null &&
+          await ChatHistory.read(prefs).history.write(prefs, chats);
     } catch (_) {
       return false;
     }

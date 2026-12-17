@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Minkail. All rights reserved.
 
 import 'gen_error.dart';
+import '../utils/currency_format.dart';
 
 /// Часть составного сообщения: то, из чего состоит пользовательский запрос
 /// или ответ модели. Базовый sealed-тип гарантирует, что switch по частям
@@ -20,6 +21,7 @@ sealed class MessagePart {
 class MessageCost {
   /// Стоимость ответа в валюте [currency].
   final double cost;
+  final bool priceKnown;
 
   /// Код валюты ('USD', 'RUB' ...).
   final String currency;
@@ -33,6 +35,7 @@ class MessageCost {
   const MessageCost({
     required this.cost,
     this.currency = 'USD',
+    this.priceKnown = true,
     this.promptTokens = 0,
     this.completionTokens = 0,
   });
@@ -43,8 +46,8 @@ class MessageCost {
   /// Сумма в формате интерфейса: '0,42 ₽' (запятая как десятичный
   /// разделитель, как принято в русском тексте).
   String get formatted {
-    final s = cost.toStringAsFixed(2);
-    return '${s.replaceAll('.', ',')} $symbol';
+    if (!priceKnown) return '—';
+    return CurrencyFormat.format(cost * (CurrencyFormat.rubRates[currency] ?? 1), currency);
   }
 
   /// Всего токенов (вход + выход).
@@ -53,6 +56,7 @@ class MessageCost {
   Map<String, dynamic> toJson() => <String, dynamic>{
         'cost': cost,
         'currency': currency,
+        if (!priceKnown) 'priceKnown': false,
         'promptTokens': promptTokens,
         'completionTokens': completionTokens,
       };
@@ -60,6 +64,7 @@ class MessageCost {
   factory MessageCost.fromJson(Map<String, dynamic> j) => MessageCost(
         cost: (j['cost'] as num?)?.toDouble() ?? 0,
         currency: (j['currency'] as String?) ?? 'USD',
+        priceKnown: j['priceKnown'] != false,
         promptTokens: (j['promptTokens'] as num?)?.toInt() ?? 0,
         completionTokens: (j['completionTokens'] as num?)?.toInt() ?? 0,
       );
@@ -74,13 +79,15 @@ class MessageCost {
     if (u == null) return null;
     final costRub = _num(u['cost_rub']);
     final cost = costRub ?? _num(u['cost']) ?? _num(u['total_cost']);
-    final prompt = _num(u['prompt_tokens'])?.toInt() ?? 0;
-    final completion = _num(u['completion_tokens'])?.toInt() ?? 0;
+    final prompt = _num(u['prompt_tokens'] ?? u['input_tokens'])?.toInt() ?? 0;
+    final completion = _num(u['completion_tokens'] ?? u['output_tokens'])?.toInt() ??
+        ((_num(u['total_tokens'])?.toInt() ?? 0) - prompt).clamp(0, 1 << 52);
     if (cost == null && prompt == 0 && completion == 0) return null;
     final currency =
-        costRub != null ? 'RUB' : ((u['currency'] as String?) ?? 'USD');
+        costRub != null ? 'RUB' : (u['currency']?.toString() ?? 'USD');
     return MessageCost(
       cost: cost ?? 0,
+      priceKnown: cost != null,
       currency: currency,
       promptTokens: prompt,
       completionTokens: completion,

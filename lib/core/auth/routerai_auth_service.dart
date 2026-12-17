@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../app_state.dart';
 import '../catalog/provider_catalog_service.dart';
 import '../storage.dart';
+import 'routerai_usage.dart';
 import 'polza_auth_service.dart' show PkcePair;
 
 /// Глобальный экземпляр сервиса авторизации RouterAI.
@@ -140,7 +141,34 @@ class RouterAiAuthService extends ChangeNotifier {
   RouterAiAccountInfo? get account => _account;
   String? get errorMessage => _errorMessage;
 
-  /// Маскированное представление ключа для показа в UI.
+  /// Баланс и статистика доступны только в текущем сеансе.
+  RouterAiUsage? usage;
+  bool loadingUsage = false;
+  int _usageVersion = 0;
+
+  Future<void> refreshUsage() async {
+    final token = accessToken.trim();
+    if (token.isEmpty || loadingUsage) return;
+    final version = ++_usageVersion;
+    loadingUsage = true;
+    notifyListeners();
+    try {
+      final next = await RouterAiUsage.fetch(token);
+      if (version == _usageVersion) usage = next;
+    } finally {
+      if (version == _usageVersion) {
+        loadingUsage = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  void _resetUsage() {
+    _usageVersion++;
+    usage = null;
+    loadingUsage = false;
+  }
+
   String get maskedToken {
     final t = _accessToken ?? '';
     if (t.isEmpty) return '';
@@ -530,6 +558,7 @@ class RouterAiAuthService extends ChangeNotifier {
     _isExchanging = false;
     await _stopLoopbackServer();
 
+    _resetUsage();
     _accessToken = accessToken;
     _status = RouterAiAuthStatus.authenticated;
     _errorMessage = null;
@@ -546,6 +575,7 @@ class RouterAiAuthService extends ChangeNotifier {
     await _updateActivePreset(accessToken);
     notifyListeners();
     _syncCatalog(accessToken);
+    unawaited(refreshUsage());
     return true;
   }
 
@@ -599,6 +629,7 @@ class RouterAiAuthService extends ChangeNotifier {
     await _stopLoopbackServer();
 
     final oldToken = _accessToken;
+    _resetUsage();
     _accessToken = null;
     _account = null;
     _errorMessage = null;

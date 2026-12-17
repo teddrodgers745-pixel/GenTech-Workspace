@@ -10,6 +10,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:flutter/foundation.dart';
 
 import '../models/gen_error.dart';
+import '../models/media_pricing.dart';
+import '../utils/currency_format.dart';
 import '../models/model_info.dart' show GenerationRoute, Modality;
 import '../providers/model_catalog_adapter.dart';
 import '../providers/model_info_resolver.dart';
@@ -102,6 +104,8 @@ class AsyncJobExecutor extends GenerationExecutor {
       <String, AsyncJobExecutor>{};
 
   bool _cancelled = false;
+  double? _costRub;
+  double? get _artifactUsd => _costRub == null ? null : _costRub! / CurrencyFormat.rubRates['USD']!;
   String _jobId = '';
 
   /// Путь к JSONL-файлу диагностики текущей задачи
@@ -139,6 +143,7 @@ class AsyncJobExecutor extends GenerationExecutor {
   @override
   Stream<GenerationEvent> run(GenerationRequest request) async* {
     _cancelled = false;
+    _costRub = request.estimatedUsd == null ? null : request.estimatedUsd! * CurrencyFormat.rubRates['USD']!;
     final prompt = _promptFrom(request);
     if (prompt.isEmpty) {
       yield const GenerationFailure(
@@ -163,7 +168,7 @@ class AsyncJobExecutor extends GenerationExecutor {
           client: client,
           prompt: prompt,
           modelId: request.model,
-          cost: request.estimatedUsd,
+          cost: _artifactUsd,
         );
         if (_cancelled) {
           yield const GenerationFailure(
@@ -173,6 +178,7 @@ class AsyncJobExecutor extends GenerationExecutor {
         }
         yield GenCompleted(
           jobId: 'direct',
+          costRub: _costRub,
           localPath: local ?? '',
           remoteUrl: local == null ? created.directUrl : '',
         );
@@ -243,6 +249,7 @@ class AsyncJobExecutor extends GenerationExecutor {
   /// Продолжает ранее созданную задачу после перезапуска приложения.
   Stream<GenerationEvent> resume(AsyncJobRecord record) async* {
     _cancelled = false;
+    _costRub = record.costRub;
     _jobId = record.jobId;
     _active[_jobId] = this;
     await _initDebugLog();
@@ -315,6 +322,7 @@ class AsyncJobExecutor extends GenerationExecutor {
           client: client,
           prompt: record.prompt,
           modelId: record.model,
+          cost: _artifactUsd,
         );
         if (_cancelled) {
           await ActiveJobsStore.instance.remove(record.jobId);
@@ -326,6 +334,7 @@ class AsyncJobExecutor extends GenerationExecutor {
         await ActiveJobsStore.instance.remove(record.jobId);
         yield GenCompleted(
           jobId: record.jobId,
+          costRub: _costRub,
           localPath: local ?? '',
           remoteUrl: local == null ? res.videoUrl : '',
         );
@@ -439,6 +448,7 @@ class AsyncJobExecutor extends GenerationExecutor {
       if (_failedStatuses.contains(status)) {
         throw UnknownGenError(details: _pollErrorText(json));
       }
+      _costRub = MediaPricing.reportedRub(json, base) ?? _costRub;
       final direct = _extractCompletedUrl(json) ??
           (_doneStatuses.contains(status) ? _findAnyMediaUrl(json, 0) : null) ??
           _urlFromMessage(json);
@@ -463,6 +473,7 @@ class AsyncJobExecutor extends GenerationExecutor {
           jobId: id,
           baseUrl: base,
           apiKey: request.apiKey,
+          costRub: _costRub,
           model: request.model,
           prompt: prompt,
         ),
@@ -534,7 +545,7 @@ class AsyncJobExecutor extends GenerationExecutor {
         continue;
       }
       if (code >= 200 && code < 300) {
-        return _parsePollBody(resp.body, createdAt, attempt);
+        return _parsePollBody(resp.body, createdAt, attempt, base);
       }
       return _PollResult(percent: _defaultPercent(attempt));
     }
@@ -553,6 +564,7 @@ class AsyncJobExecutor extends GenerationExecutor {
     String body,
     DateTime createdAt,
     int attempt,
+    String base,
   ) {
     Object? json;
     try {
@@ -579,13 +591,11 @@ class AsyncJobExecutor extends GenerationExecutor {
     if (url.isNotEmpty &&
         (_doneStatuses.contains(status) ||
             (!_runningStatuses.contains(status)))) {
+      _costRub = MediaPricing.reportedRub(json, base) ?? _costRub;
       return _PollResult(videoUrl: url, percent: 100);
     }
 
     if (_doneStatuses.contains(status)) {
-      if (url.isNotEmpty) {
-        return _PollResult(videoUrl: url, percent: 100);
-      }
       return const _PollResult(
         fatal: UnknownGenError(
           details: 'Провайдер завершил задачу, но не вернул ссылку на медиа.',

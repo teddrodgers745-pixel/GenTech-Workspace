@@ -9,7 +9,7 @@ import '../core/utils/currency_format.dart';
 import '../features/gallery/artifacts_gallery_screen.dart';
 
 class HistoryDrawer extends StatelessWidget {
-  /// false во время генерации ответа: переключать чаты нельзя.
+  /// Ограничение только для текстового потока и подготовки запроса.
   final bool enabled;
 
   /// Вызывается после открытия или создания чата (прокрутка вниз и т.п.).
@@ -116,7 +116,7 @@ class _ChatHistoryListState extends State<ChatHistoryList> {
   String _query = '';
   String _fmt(DateTime d) {
     String two(int n) => n.toString().padLeft(2, '0');
-    return '${two(d.day)}.${two(d.month)} ${two(d.hour)}:${two(d.minute)}';
+    return '${two(d.day)}.${two(d.month)}';
   }
 
   Future<bool> _confirmDelete(BuildContext context, String title) async {
@@ -209,9 +209,15 @@ class _ChatHistoryListState extends State<ChatHistoryList> {
                         separatorBuilder: (_, __) => const SizedBox(height: 8),
                         itemBuilder: (context, index) {
                           final chat = chats[index];
-                          final cost = settings.showCost
-                              ? ' · ≈ ${CurrencyFormat.format(chat.totalCost, settings.currency)}'
-                              : '';
+                          final price = chat.hasPrice
+                              ? '≈ ${CurrencyFormat.format(chat.totalCost, settings.currency)}' : '—';
+                          final tokens = chat.totalTokens;
+                          final details = [
+                            _fmt(chat.updatedAt),
+                            if (settings.showCost) price,
+                            '${chat.messageCount} сообщ.',
+                            '${tokens == 0 ? '—' : tokens} ток.',
+                          ].join(' · ');
                           return Dismissible(
                             key: ValueKey(chat.id),
                             direction: widget.enabled
@@ -237,7 +243,7 @@ class _ChatHistoryListState extends State<ChatHistoryList> {
                                     style: const TextStyle(
                                         fontWeight: FontWeight.w600)),
                                 subtitle: Text(
-                                    '${_fmt(chat.updatedAt)} · ${chat.messages.length} сообщ.$cost',
+                                    details,
                                     style: TextStyle(
                                         color: p.muted, fontSize: 12)),
                                 onTap: widget.enabled

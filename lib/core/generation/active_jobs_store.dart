@@ -27,6 +27,7 @@ class AsyncJobRecord {
 
   /// Последний известный прогресс в процентах (0..100).
   final double progress;
+  final double? costRub;
 
   /// Момент создания задачи.
   final DateTime createdAt;
@@ -38,6 +39,7 @@ class AsyncJobRecord {
     required this.model,
     required this.prompt,
     this.progress = 0,
+    this.costRub,
     DateTime? createdAt,
   }) : createdAt = createdAt ?? DateTime.now();
 
@@ -48,6 +50,7 @@ class AsyncJobRecord {
         'model': model,
         'prompt': prompt,
         'progress': progress,
+        if (costRub != null) 'costRub': costRub,
         'createdAt': createdAt.toIso8601String(),
       };
 
@@ -57,6 +60,7 @@ class AsyncJobRecord {
         apiKey: (j['apiKey'] as String?) ?? '',
         model: (j['model'] as String?) ?? '',
         prompt: (j['prompt'] as String?) ?? '',
+        costRub: (j['costRub'] as num?)?.toDouble(),
         progress: (j['progress'] as num?)?.toDouble() ?? 0,
         createdAt: DateTime.tryParse((j['createdAt'] as String?) ?? '') ??
             DateTime.now(),
@@ -134,6 +138,7 @@ class ActiveJobsStore {
       model: old.model,
       prompt: old.prompt,
       progress: progress,
+      costRub: old.costRub,
       createdAt: old.createdAt,
     );
     await _persist(jobs);

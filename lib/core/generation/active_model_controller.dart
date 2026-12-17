@@ -862,6 +862,7 @@ class ActiveModelController extends ChangeNotifier {
     final isText = kind == ActiveModelKind.text;
     var supportsReasoning = isText && reasoning;
     var reasoningLevels = <String>['off'];
+    var suggestedEfforts = false;
     var reasoningDefault = 'off';
     var reasoningNoneAllowed = true;
     var reasoningSource = 'прежние резолверы';
@@ -897,7 +898,14 @@ class ActiveModelController extends ChangeNotifier {
           final def = r.defaultEffort.trim();
           if (def.isNotEmpty) reasoningDefault = def;
           reasoningNoneAllowed = !r.mandatory;
-        } else if (!entry.reasoningUnknown) {
+        } else if (entry.reasoningCapabilityKnown == true) {
+          supportsReasoning = true;
+          suggestedEfforts = true;
+          reasoningLevels = List<String>.of(_baseReasoningLevels);
+          reasoningDefault = '';
+          reasoningNoneAllowed = true;
+          reasoningSource = 'локальные варианты, каталог подтвердил только поддержку';
+        } else if (entry.reasoningCapabilityKnown == false || !entry.reasoningUnknown) {
           supportsReasoning = false;
           reasoningLevels = const <String>[];
           reasoningDefault = '';
@@ -1000,8 +1008,10 @@ class ActiveModelController extends ChangeNotifier {
       normalizedId: norm,
       kind: kind,
       params: params,
+      mediaParams: entry?.mediaParams ?? const {},
       vision: vision || isText,
       reasoning: supportsReasoning,
+      suggestedEfforts: suggestedEfforts,
       reasoningLevels: reasoningLevels,
       reasoningDefault: reasoningDefault,
       reasoningNoneAllowed: reasoningNoneAllowed,

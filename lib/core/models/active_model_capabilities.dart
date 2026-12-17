@@ -32,12 +32,14 @@ class ActiveModelCapabilities {
 
   /// Параметры генерации; null — модель неизвестна каталогу и override.
   final ModelParameters? params;
+  final Map<String, dynamic> mediaParams;
 
   /// Принимает изображения на вход (мультимодальный ввод).
   final bool vision;
 
   /// Умеет «размышлять» (reasoning/thinking).
   final bool reasoning;
+  final bool suggestedEfforts;
 
   /// Доступные уровни размышлений ('off', 'low', 'medium', 'high');
   /// пустой список — размышления не поддерживаются.
@@ -63,8 +65,10 @@ class ActiveModelCapabilities {
     required this.normalizedId,
     required this.kind,
     this.params,
+    this.mediaParams = const {},
     this.vision = false,
     this.reasoning = false,
+    this.suggestedEfforts = false,
     this.reasoningLevels = const [],
     this.reasoningDefault = '',
     this.reasoningNoneAllowed = true,

@@ -967,7 +967,10 @@ class ProviderCatalogService extends ChangeNotifier {
           type: (e.type.isEmpty && spec.type != null) ? spec.type : null,
           aspectRatios: e.aspectRatios.isEmpty ? spec.aspectRatios : null,
           resolutions: e.resolutions.isEmpty ? spec.resolutions : null,
-          durations: e.durations.isEmpty ? durList : null,
+          durations: e.durations.isEmpty &&
+                  !e.mediaParams.containsKey('duration_min') &&
+                  !e.mediaParams.containsKey('duration_max')
+              ? durList : null,
           qualities: e.qualities.isEmpty ? spec.qualities : null,
         ),
         true,
@@ -993,7 +996,8 @@ class ProviderCatalogService extends ChangeNotifier {
     }
     var reasoning = e.reasoning;
     var unknown = e.reasoningUnknown;
-    if (reasoning == null && unknown) {
+    // Keep an explicit capability flag separate from actual effort metadata.
+    if (reasoning == null && unknown && e.reasoningCapabilityKnown == null) {
       reasoning = const CatalogReasoning(
         levels: _defaultReasoningLevels,
       );

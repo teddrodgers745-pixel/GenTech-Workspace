@@ -15,6 +15,7 @@ Future<void> showReasoningSheet(
   BuildContext context, {
   required List<Object?> levels,
   required String currentId,
+  bool suggestedEfforts = false,
 }) {
   final resolved = <String>[];
   for (final l in levels) {
@@ -29,15 +30,16 @@ Future<void> showReasoningSheet(
   return showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
-    builder: (_) => _ReasoningSheet(levels: resolved, currentId: currentId),
+    builder: (_) => _ReasoningSheet(levels: resolved, currentId: currentId, suggestedEfforts: suggestedEfforts),
   );
 }
 
 class _ReasoningSheet extends StatefulWidget {
   final List<String> levels;
   final String currentId;
+  final bool suggestedEfforts;
 
-  const _ReasoningSheet({required this.levels, required this.currentId});
+  const _ReasoningSheet({required this.levels, required this.currentId, required this.suggestedEfforts});
 
   @override
   State<_ReasoningSheet> createState() => _ReasoningSheetState();
@@ -57,7 +59,8 @@ class _ReasoningSheetState extends State<_ReasoningSheet> {
   /// Презентационная метка уровня. Список усилий даёт только каталог —
   /// это лишь подписи для известных ключей, для незнакомых возвращаем
   /// строку как есть.
-  static String _labelFor(String id) {
+  String _labelFor(String id) {
+    if (widget.suggestedEfforts && id == 'off') return 'Авто';
     switch (id.toLowerCase()) {
       case 'off':
         return 'Выкл.';
@@ -82,7 +85,8 @@ class _ReasoningSheetState extends State<_ReasoningSheet> {
     }
   }
 
-  static String _describe(String id) {
+  String _describe(String id) {
+    if (widget.suggestedEfforts && id == 'off') return 'Уровень выбирает провайдер';
     switch (id.toLowerCase()) {
       case 'off':
         return 'Размышления выключены (в запрос уходит none)';
@@ -91,7 +95,7 @@ class _ReasoningSheetState extends State<_ReasoningSheet> {
       case 'low':
         return 'Небольшое размышление перед ответом';
       case 'medium':
-        return 'Сбалансированный режим по умолчанию';
+        return 'Сбалансированный режим';
       case 'high':
         return 'Глубокое размышление для сложных задач';
       case 'xhigh':
@@ -140,6 +144,8 @@ class _ReasoningSheetState extends State<_ReasoningSheet> {
                     color: p.accent,
                   ),
                 ),
+                if (widget.suggestedEfforts)
+                  const Text('Варианты предлагает приложение. Провайдер не указал допустимые уровни для модели.'),
                 const SizedBox(height: 14),
                 Text(
                   _labelFor(current),

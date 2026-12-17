@@ -15,7 +15,8 @@ class GenerationDelta extends GenerationEvent {
   final String content;
   final String reasoning;
 
-  const GenerationDelta({this.content = '', this.reasoning = ''});
+  final double? costRub;
+  const GenerationDelta({this.content = '', this.reasoning = '', this.costRub});
 
   /// Пустая дельта ничего не меняет в интерфейсе.
   bool get isEmpty => content.isEmpty && reasoning.isEmpty;
@@ -101,10 +102,12 @@ class GenCompleted extends GenerationEvent {
   final String jobId;
   final String localPath;
   final String remoteUrl;
+  final double? costRub;
 
   const GenCompleted({
     required this.jobId,
     this.localPath = '',
     this.remoteUrl = '',
+    this.costRub,
   });
 }

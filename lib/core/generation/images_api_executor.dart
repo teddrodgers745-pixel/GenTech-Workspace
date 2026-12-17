@@ -7,6 +7,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
 import '../models/gen_error.dart';
+import '../models/media_pricing.dart';
+import '../utils/currency_format.dart';
 import '../models/gen_error_mapper.dart';
 import '../models/generation_schema.dart';
 import '../providers/model_catalog_adapter.dart';
@@ -23,6 +25,7 @@ import 'parameter_validation_exception.dart';
 class _ImagePollState {
   /// Готовая ссылка на изображение (null — ещё генерируется).
   final String? url;
+  final double? costRub;
 
   /// Текущий процент (0..100).
   final double percent;
@@ -32,6 +35,7 @@ class _ImagePollState {
 
   const _ImagePollState({
     this.url,
+    this.costRub,
     this.percent = 0,
     this.status = 'processing',
   });
@@ -124,6 +128,12 @@ class ImagesApiExecutor extends GenerationExecutor {
       }
       accepted = true;
       _learnWarnings(body, request.model);
+      double? costRub;
+      try {
+        costRub = MediaPricing.reportedRub(jsonDecode(body), base);
+      } on FormatException {
+        // Some providers return a raw image URL.
+      }
       var sources = _extractImageSourcesFromResponse(body);
 
       if (sources.isEmpty) {
@@ -145,6 +155,7 @@ class ImagesApiExecutor extends GenerationExecutor {
             final url = st.url;
             if (url != null && url.isNotEmpty) {
               sources = <String>[url];
+              costRub = st.costRub ?? costRub;
               break;
             }
             yield GenProgress(jobId: asyncJobId, percent: st.percent, indeterminate: true);
@@ -157,9 +168,9 @@ class ImagesApiExecutor extends GenerationExecutor {
         yield GenerationFailure(uncertain());
         return;
       }
-      final display = await _toDisplayUri(sources.first, request);
+      final display = await _toDisplayUri(sources.first, request, costRub);
       if (_cancelled) return;
-      yield GenerationDelta(content: '![изображение]($display)');
+      yield GenerationDelta(content: '![изображение]($display)', costRub: costRub);
     } on GenError catch (g) {
       if (!_cancelled) {
         yield GenerationFailure(accepted ? uncertain() : g);
@@ -242,7 +253,7 @@ class ImagesApiExecutor extends GenerationExecutor {
       }
       final extracted = _extractImageSourcesFromResponse(body);
       if (extracted.isNotEmpty) {
-        yield _ImagePollState(url: extracted.first, percent: 100, status: status);
+        yield _ImagePollState(url: extracted.first, percent: 100, status: status, costRub: MediaPricing.reportedRub(json, base));
         return;
       }
       if (status == 'completed' ||
@@ -563,11 +574,12 @@ class ImagesApiExecutor extends GenerationExecutor {
   static Future<String> _toDisplayUri(
     String source,
     GenerationRequest request,
+    double? costRub,
   ) async {
     final s = source.trim();
     final prompt = _promptFrom(request);
     final modelId = request.model;
-    final cost = request.estimatedUsd;
+    final cost = costRub == null ? request.estimatedUsd : costRub / CurrencyFormat.rubRates['USD']!;
     if (s.startsWith('data:')) {
       final local = await ArtifactMaterializer.materializeDataUrl(
         s,

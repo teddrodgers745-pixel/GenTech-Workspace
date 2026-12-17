@@ -10,6 +10,9 @@ import '../../app_state.dart';
 import '../../core/generation/artifact_repository.dart';
 import '../../core/models/artifact.dart';
 import '../../theme.dart';
+import '../../widgets/generated_video.dart';
+import '../../core/models/message_part.dart';
+import '../../core/utils/currency_format.dart';
 
 /// Медиа-содержимое артефакта: локальный файл, data URL либо сетевая
 /// ссылка. [fit] — обрезать по контейнеру (сетка) либо вписать целиком
@@ -89,20 +92,14 @@ String formatArtifactDate(DateTime d) {
   return '${two(d.day)}.${two(d.month)}.${d.year} ${two(d.hour)}:${two(d.minute)}';
 }
 
-/// Стоимость в формате '≈ $0.025'; null — оценки нет.
 String? formatArtifactCost(double? cost) {
-  final v = cost;
-  if (v == null || v <= 0) return null;
-  final s = v < 0.01
-      ? '\$${v.toStringAsFixed(4)}'
-      : v < 1
-          ? '\$${v.toStringAsFixed(3)}'
-          : '\$${v.toStringAsFixed(2)}';
-  return '≈ $s';
+  if (cost == null || cost < 0 || !settings.showCost) return null;
+  final rub = cost * CurrencyFormat.rubRates['USD']!;
+  return '≈ ${CurrencyFormat.format(rub, settings.currency)}';
 }
 
 /// Модальное окно просмотра артефакта: изображение в InteractiveViewer
-/// (для видео — статичная карточка), промпт, модель, дата, стоимость
+/// (для видео — плеер), промпт, модель, дата, стоимость
 /// и кнопки «Поделиться»/«Удалить». Удаление убирает артефакт из индекса
 /// [ArtifactRepository] и закрывает окно.
 class ArtifactViewer extends StatelessWidget {
@@ -161,7 +158,7 @@ class ArtifactViewer extends StatelessWidget {
                       height: 280,
                       color: p.codeBg,
                       child: a.kind == Artifact.kindVideo
-                          ? _videoCard(a, p)
+                          ? Center(child: GeneratedVideo(VideoPart(localPath: a.localPath, remoteUrl: a.remoteUrl)))
                           : InteractiveViewer(
                               maxScale: 8,
                               child: Center(
@@ -220,22 +217,6 @@ class ArtifactViewer extends StatelessWidget {
           ),
         );
       },
-    );
-  }
-
-  Widget _videoCard(Artifact a, Palette p) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.movie_outlined, size: 56, color: p.accent),
-          const SizedBox(height: 10),
-          Text(
-            'Видео',
-            style: TextStyle(fontSize: 14, color: p.muted),
-          ),
-        ],
-      ),
     );
   }
 

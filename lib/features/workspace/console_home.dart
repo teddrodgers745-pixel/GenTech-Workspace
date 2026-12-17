@@ -194,7 +194,7 @@ class ConsoleHome extends StatelessWidget {
       1 => 'Вчера',
       _ => '${date.day}.${date.month.toString().padLeft(2, '0')}.${date.year}',
     };
-    final n = chat.messages.length;
+    final n = chat.messageCount;
     final word = n % 100 >= 11 && n % 100 <= 14
         ? 'сообщений'
         : switch (n % 10) {

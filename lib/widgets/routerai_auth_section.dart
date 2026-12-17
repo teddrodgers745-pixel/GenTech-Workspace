@@ -6,23 +6,32 @@ import '../app_state.dart';
 import '../core/auth/routerai_auth_service.dart';
 import '../theme.dart';
 import 'connection_models_panel.dart';
+import 'account_metric.dart';
+import '../core/utils/currency_format.dart';
 
 /// Карточка аккаунта RouterAI (OAuth 2.0 PKCE) — вторая секция настроек,
 /// размещается ниже карточки Polza AI.
 ///
 /// До входа: кнопка «Войти через RouterAI» (системный браузер и локальный
 /// loopback-перехват редиректа), состояние ожидания и ручной ввод кода
-/// или ключа. После входа: статус, маскированный ключ (sk-...) и выход.
+/// или ключа. После входа: статус, баланс, лимиты и выход.
 /// Панель «Загрузить модели» рендерится снаружи, сразу под карточкой.
 class RouterAiAuthSection extends StatefulWidget {
   const RouterAiAuthSection({super.key});
 
   @override
   State<RouterAiAuthSection> createState() => _RouterAiAuthSectionState();
-
 }
 
 class _RouterAiAuthSectionState extends State<RouterAiAuthSection> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && routerAiAuth.isAuthenticated) routerAiAuth.refreshUsage();
+    });
+  }
+
   Future<void> _manualCodeDialog(BuildContext context) async {
     final controller = TextEditingController();
     final submitted = await showDialog<String>(
@@ -182,7 +191,7 @@ class _RouterAiAuthSectionState extends State<RouterAiAuthSection> {
                       Text(
                         'RouterAI',
                         style: TextStyle(
-                          fontSize: 17,
+                          fontSize: 19,
                           fontWeight: FontWeight.w700,
                           color: p.text,
                         ),
@@ -300,8 +309,22 @@ class _RouterAiAuthSectionState extends State<RouterAiAuthSection> {
   }
 
   Widget _buildAuthed(BuildContext context, Palette p) {
-    final isActive = settings.baseUrl.trim() ==
-        RouterAiAuthService.routeraiBaseUrl;
+    final isActive =
+        settings.baseUrl.trim() == RouterAiAuthService.routeraiBaseUrl &&
+            settings.apiKey.trim() == routerAiAuth.accessToken.trim();
+    final usage = routerAiAuth.usage;
+    final busy = routerAiAuth.loadingUsage;
+    final limit = usage?.limit;
+    final remaining = usage?.remaining;
+    final disabled = usage?.disabled ?? false;
+    String money(double? amount) =>
+        amount == null ? '—' : CurrencyFormat.format(amount, 'RUB');
+    final period = switch (usage?.reset) {
+      'daily' => 'на день',
+      'weekly' => 'на неделю',
+      'monthly' => 'на месяц',
+      _ => '',
+    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -310,8 +333,10 @@ class _RouterAiAuthSectionState extends State<RouterAiAuthSection> {
           children: [
             _iconBox(
               p,
-              Icons.verified_user_rounded,
-              p.success,
+              disabled
+                  ? Icons.warning_amber_rounded
+                  : Icons.verified_user_rounded,
+              disabled ? p.error : p.success,
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -326,36 +351,65 @@ class _RouterAiAuthSectionState extends State<RouterAiAuthSection> {
                       Text(
                         'RouterAI',
                         style: TextStyle(
-                          fontSize: 17,
+                          fontSize: 19,
                           fontWeight: FontWeight.w700,
                           color: p.text,
                         ),
                       ),
-                      _badge('Подключено', p.success, p),
+                      _badge(disabled ? 'Ключ отключён' : 'Подключено',
+                          disabled ? p.error : p.success, p),
                     ],
-                  ),
-                  const SizedBox(height: 2),
-                  // Маскированный ключ переносится целиком, без обрезки.
-                  Text(
-                    'Ключ: ${routerAiAuth.maskedToken}',
-                    softWrap: true,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: p.muted,
-                      height: 1.3,
-                    ),
                   ),
                 ],
               ),
             ),
+            IconButton(
+              tooltip: 'Обновить баланс и лимиты',
+              onPressed: busy ? null : routerAiAuth.refreshUsage,
+              icon: busy
+                  ? const SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : Icon(Icons.refresh_rounded, color: p.accent),
+            ),
           ],
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 12),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: accountMetric(p, 'Баланс', money(usage?.credits))),
+          const SizedBox(width: 10),
+          Expanded(
+              child: accountMetric(
+                  p,
+                  limit == 0 ? 'Лимит ключа' : 'Остаток лимита',
+                  limit == 0 ? 'Без ограничений' : money(remaining),
+                  progress: limit != null && limit > 0 && remaining != null
+                      ? (remaining / limit).clamp(0.0, 1.0)
+                      : null)),
+        ]),
+        if (!busy && (usage?.credits == null || limit == null))
+          Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text('Часть данных недоступна. Обновите баланс и лимиты.',
+                  style: TextStyle(color: p.muted, fontSize: 12))),
+        ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          shape: const Border(),
+          title: const Text('Расходы по ключу', style: TextStyle(fontSize: 14)),
+          expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+          childrenPadding: const EdgeInsets.only(bottom: 12),
+          children: [
+            if (limit != null && limit > 0)
+              Text('Лимит $period · ${money(limit)}'),
+            Text('За месяц · ${money(usage?.monthly)}'),
+            Text('За всё время · ${money(usage?.total)}'),
+          ],
+        ),
         Wrap(
           spacing: 8,
           runSpacing: 8,
           children: [
-            if (!isActive)
+            if (!isActive && !disabled)
               FilledButton.tonalIcon(
                 onPressed: routerAiAuth.applyToSettings,
                 icon: const Icon(Icons.check_circle_outline, size: 18),

@@ -105,7 +105,13 @@ abstract final class RouterAiParser {
     final topProvider = asMap(m['top_provider']);
 
     final typeRaw = (asStr(m['type']) ?? '').toLowerCase();
-    final type = knownTypes.contains(typeRaw) ? typeRaw : '';
+    final outputs = asStrList(asMap(m['architecture'])?['output_modalities']);
+    final type = knownTypes.contains(typeRaw) ? typeRaw :
+        outputs.contains('speech') ? 'tts' :
+        outputs.contains('video') ? 'video' :
+        outputs.contains('image') ? 'image' : '';
+    final voices = asStrList(m['supported_tts_voices']);
+    final seconds = asMap(m['pricing'])?['seconds'];
 
     final contextLength = asInt(pick(m, const <String>[
       'context_length', 'contextLength', 'context_window',
@@ -143,6 +149,9 @@ abstract final class RouterAiParser {
     final imageSeed = m['image_seed'];
     final negativePrompt = m['supports_negative_prompt'];
     final mediaParams = <String, dynamic>{
+      if (type == 'tts' && voices.isNotEmpty) 'supported_tts_voices': voices,
+      if (m['video_pricing'] is List) 'video_pricing': m['video_pricing'],
+      if (seconds != null) 'rub_per_second': seconds,
       if (pricingVariants.isNotEmpty) 'pricing_variants': pricingVariants,
       if (outputFormats.isNotEmpty) 'output_formats': outputFormats,
       if (backgrounds.isNotEmpty) 'backgrounds': backgrounds,
@@ -161,6 +170,12 @@ abstract final class RouterAiParser {
       contextLength: contextLength,
       maxCompletionTokens: maxOut,
       reasoning: reasoning,
+      reasoningCapabilityKnown: reasoning != null ||
+          supportedParams.contains('reasoning') ||
+          supportedParams.contains('reasoning_effort') ||
+          supportedParams.contains('include_reasoning') ||
+          m['reasoning'] == true || m['reasoning'] is Map
+          ? true : m['supported_parameters'] is List ? false : null,
       reasoningUnknown: reasoningUnknown,
       supportedParams: supportedParams,
       supportsTools: supportsTools,
@@ -274,7 +289,8 @@ abstract final class RouterAiParser {
       // Reasoning заявлен, но уровни не перечислены: данные неизвестны.
       return (null, true);
     }
-    if (supportedParams.contains('reasoning') ||
+    if (supportedParams.contains('include_reasoning') ||
+        supportedParams.contains('reasoning') ||
         supportedParams.contains('reasoning_effort')) {
       return (null, true);
     }

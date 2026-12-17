@@ -117,12 +117,15 @@ void main() {
       baseUrl: baseUrl(),
       apiKey: '',
       model: 'example',
-      messages: [{'role': 'user', 'content': 'Привет'}],
+      messages: [
+        {'role': 'user', 'content': 'Привет'}
+      ],
     ).toList();
     expect(chunks.map((c) => c.content).join(), 'повтор повтор');
   });
 
-  test('уровень размышлений сохраняется во всех раундах инструментов', () async {
+  test('уровень размышлений сохраняется во всех раундах инструментов',
+      () async {
     toolRounds = 4;
     final tool = Tool(
       id: 'test',
@@ -148,5 +151,21 @@ void main() {
     for (final request in requests) {
       expect(request['reasoning_effort'], 'high');
     }
+  });
+
+  test('RouterAI sends selected low effort without promoting it', () async {
+    await ChatService()
+        .sendMessage(
+          baseUrl: '${baseUrl()}/routerai',
+          apiKey: '',
+          model: 'example',
+          messages: [
+            {'role': 'user', 'content': 'Проверка'}
+          ],
+          stream: false,
+          reasoningEffort: 'low',
+        )
+        .toList();
+    expect(requests.single['reasoning_effort'], 'low');
   });
 }

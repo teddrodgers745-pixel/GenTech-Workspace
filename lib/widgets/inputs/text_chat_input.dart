@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../app_state.dart';
+import '../../features/composer/widgets/parameter_toggle.dart';
 import '../../core/models/active_model_capabilities.dart';
 import '../../core/search/search_controller.dart';
 import '../../core/search/search_strategy.dart';
@@ -56,6 +57,7 @@ class TextChatInput extends StatefulWidget {
 }
 
 class _TextChatInputState extends State<TextChatInput> {
+  bool _expanded = false;
   TextEditingController? _internalController;
 
   /// Фокус поля сообщения: капсула подсвечивает обводку акцентом.
@@ -96,8 +98,6 @@ class _TextChatInputState extends State<TextChatInput> {
 
   TextEditingController get _effectiveController =>
       widget.controller ?? (_internalController ??= TextEditingController());
-
-
 
   @override
   void dispose() {
@@ -150,7 +150,8 @@ class _TextChatInputState extends State<TextChatInput> {
   /// Форматирование идентификатора уровня для текста капсулы:
   /// 'off'/'none' -> 'Выкл.', 'xhigh' -> 'X-High', 'max' -> 'Max';
   /// неизвестные значения — с заглавной первой буквы.
-  static String formatReasoningLabel(String id) {
+  String formatReasoningLabel(String id) {
+    if (widget.capabilities.suggestedEfforts && id == 'off') return 'Авто';
     switch (id.trim().toLowerCase()) {
       case 'off':
       case 'none':
@@ -193,6 +194,7 @@ class _TextChatInputState extends State<TextChatInput> {
             ]
           : levels,
       currentId: settings.reasoningLevel,
+      suggestedEfforts: widget.capabilities.suggestedEfforts,
     );
   }
 
@@ -250,7 +252,7 @@ class _TextChatInputState extends State<TextChatInput> {
       builder: (context, _) {
         final p = settings.palette;
         return Padding(
-          padding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
+          padding: const EdgeInsets.fromLTRB(8, 2, 8, 4),
           child: AnimatedSize(
             duration: const Duration(milliseconds: 160),
             alignment: Alignment.bottomCenter,
@@ -280,10 +282,23 @@ class _TextChatInputState extends State<TextChatInput> {
                 ],
               ),
               clipBehavior: Clip.none,
-              padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+              padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (_expanded)
+                    Align(
+                        alignment: Alignment.centerLeft,
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            if (widget.capabilities.reasoning &&
+                                widget.capabilities.reasoningLevels.isNotEmpty)
+                              _reasoningCapsule(p),
+                            _searchCapsule(p),
+                          ],
+                        )),
                   TextField(
                     controller: _effectiveController,
                     focusNode: _focus,
@@ -303,7 +318,7 @@ class _TextChatInputState extends State<TextChatInput> {
                       border: InputBorder.none,
                       enabledBorder: InputBorder.none,
                       focusedBorder: InputBorder.none,
-                      contentPadding: const EdgeInsets.fromLTRB(16, 2, 16, 11.6),
+                      contentPadding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
                     ),
                     minLines: 1,
                     maxLines: 6,
@@ -314,14 +329,24 @@ class _TextChatInputState extends State<TextChatInput> {
                     overflowAlignment: OverflowBarAlignment.end,
                     overflowSpacing: 6,
                     children: [
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        children: [
-                          if (widget.capabilities.reasoningLevels.isNotEmpty)
-                            _reasoningCapsule(p),
-                          _searchCapsule(p),
-                        ],
+                      ParameterToggle(
+                        icon: Icons.tune_rounded,
+                        summary: _expanded
+                            ? 'Скрыть'
+                            : [
+                                if (widget.capabilities.reasoning &&
+                                    widget.capabilities.reasoningLevels
+                                        .isNotEmpty)
+                                  'Мышление · ${formatReasoningLabel(_effectiveReasoningId(widget.capabilities.reasoningLevels))}',
+                                if (chatSearch.enabled) 'Поиск',
+                                if (!chatSearch.enabled &&
+                                    (!widget.capabilities.reasoning ||
+                                        widget.capabilities.reasoningLevels
+                                            .isEmpty))
+                                  'Параметры',
+                              ].join(' · '),
+                        expanded: _expanded,
+                        onTap: () => setState(() => _expanded = !_expanded),
                       ),
                       // ПРАВАЯ ГРУППА: [Скрепка] -> [Микрофон] -> [Отправить]
                       Row(
@@ -387,9 +412,8 @@ class _TextChatInputState extends State<TextChatInput> {
       tooltip: widget.streaming ? 'Остановить' : 'Отправить',
       visualDensity: VisualDensity.compact,
       constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-      onPressed: widget.streaming
-          ? widget.onStop
-          : (canSend ? widget.onSend : null),
+      onPressed:
+          widget.streaming ? widget.onStop : (canSend ? widget.onSend : null),
       style: IconButton.styleFrom(
         backgroundColor: p.accent,
         foregroundColor: p.onAccent,
@@ -478,13 +502,15 @@ class _TextChatInputState extends State<TextChatInput> {
             color: fill,
             borderRadius: BorderRadius.circular(_radius),
             border: Border.all(color: levelColor.withValues(alpha: 0.35)),
-            boxShadow: inactive ? null : [
-              BoxShadow(
-                color: fill.withValues(alpha: 0.35),
-                blurRadius: 10,
-                offset: const Offset(0, 3),
-              ),
-            ],
+            boxShadow: inactive
+                ? null
+                : [
+                    BoxShadow(
+                      color: fill.withValues(alpha: 0.35),
+                      blurRadius: 10,
+                      offset: const Offset(0, 3),
+                    ),
+                  ],
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -524,8 +550,7 @@ class _TextChatInputState extends State<TextChatInput> {
       fill = p.card;
       content = p.muted;
       borderColor = p.border;
-    } else if (configuredMode == SearchMode.native ||
-        (nativeSupported && on)) {
+    } else if (configuredMode == SearchMode.native || (nativeSupported && on)) {
       // Состояние 2: режим native либо поиск включён в чате — активная.
       fill = p.accent;
       content = p.onAccent;

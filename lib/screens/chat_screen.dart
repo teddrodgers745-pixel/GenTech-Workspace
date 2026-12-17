@@ -19,11 +19,14 @@ import '../models/model_config.dart';
 import '../models/tool.dart';
 import '../core/generation/active_model_controller.dart';
 import '../core/generation/search_capability_resolver.dart';
-import '../core/generation/generation_event.dart';
+import '../core/generation/chat_media_jobs.dart';
+import '../core/generation/async_job_executor.dart';
+import '../core/models/media_pricing.dart';
+import '../core/utils/currency_format.dart';
+import '../core/catalog/provider_catalog_service.dart';
 import '../core/models/gen_error.dart';
 import '../core/models/gen_error_mapper.dart';
 import '../core/generation/generation_request.dart';
-import '../core/generation/generation_service.dart';
 import '../core/generation/images_api_executor.dart';
 import '../core/models/cost_estimate.dart';
 import '../core/models/message_part.dart';
@@ -91,7 +94,10 @@ class ChatScreenState extends State<ChatScreen> {
   double _startSize = 17;
   bool _pinching = false;
 
-  bool _streaming = false;
+  bool _textStreaming = false;
+  bool _preparing = false;
+  int _submission = 0;
+  bool get _streaming => _textStreaming || mediaJobs.busy(store.current);
 
   /// Пользователь у нижнего края списка: автоскролл при стриминге
   /// разрешён, кнопка «Вниз» скрыта.
@@ -115,16 +121,6 @@ class ChatScreenState extends State<ChatScreen> {
   /// null — не выбрано (поле в запрос не отправляется).
   String? _mediaResolution;
   String? _mediaQuality;
-
-  /// Активный исполнитель генерации изображений (для кнопки «стоп»).
-  ImagesApiExecutor? _imageExecutor;
-  bool _imageAccepted = false;
-
-  /// Фасад генерации: видео-модели идут через него (асинхронные задачи).
-  final GenerationService _genService = GenerationService();
-
-  /// Подписка на восстановленные задачи (после перезапуска приложения).
-  StreamSubscription<GenerationEvent>? _restoreSub;
 
   /// Вложения, ожидающие отправки (файлы и картинки) со статусами
   /// обработки: сжатие изображений выполняется в изоляте.
@@ -209,7 +205,7 @@ class ChatScreenState extends State<ChatScreen> {
     // Умный автоскролл: следим, находится ли пользователь у нижнего края.
     _scroll.addListener(_onScroll);
     // Восстановление незавершённых видео-задач после перезапуска приложения.
-    _restoreSub = _genService.restorePendingJobs().listen(_onRestoredEvent);
+    unawaited(mediaJobs.restoreOnce());
     // Контроллер возможностей активной модели: параметры, vision, reasoning.
     _overrideStore = UserParamOverrideStore();
     _activeModel = ActiveModelController(
@@ -312,74 +308,13 @@ class ChatScreenState extends State<ChatScreen> {
     settings.removeListener(_onSettingsChanged);
     presets.removeListener(_onConfigChanged);
     _activeModel.dispose();
-    _restoreSub?.cancel();
     _uiTimer?.cancel();
-    _imageExecutor?.cancel();
     _chatService.cancel();
-    _genService.cancel();
     ttsService.stop();
     _input.dispose();
     _scroll.removeListener(_onScroll);
     _scroll.dispose();
     super.dispose();
-  }
-
-  // ---------- восстановление видео-задач ----------
-
-  /// События восстановленных задач: обновление прогресса в карточке
-  /// PendingPart, замена её на VideoPart при успехе, снятие при ошибке.
-  void _onRestoredEvent(GenerationEvent ev) {
-    if (ev is GenCompleted) {
-      _applyToJobParts(ev.jobId, (m, idx, part) {
-        final path = ev.localPath.trim();
-        m.parts[idx] = path.isNotEmpty
-            ? VideoPart.fromPath(path)
-            : VideoPart.fromUrl(ev.remoteUrl);
-      });
-      store.save();
-    } else if (ev is GenProgress) {
-      _applyToJobParts(ev.jobId, (m, idx, part) {
-        m.parts[idx] = PendingPart(
-          name: part.name,
-          jobId: part.jobId,
-          progress: ev.percent,
-        );
-      });
-    } else if (ev is GenerationFailure) {
-      if (ev.error.message.contains('отменена')) {
-        _applyToJobParts(ev.jobId, (m, idx, part) => m.parts.removeAt(idx));
-      } else {
-        _applyToJobParts(ev.jobId, (m, idx, part) {
-          m.parts.removeAt(idx);
-          m
-            ..errorCode = ev.error.code
-            ..errorText = GenErrorMapper.detailsOf(ev.error);
-        });
-      }
-      store.save();
-    }
-    if (mounted) setState(() {});
-  }
-
-  /// Находит первое PendingPart с данным jobId во всех чатах
-  /// и применяет к нему [apply].
-  void _applyToJobParts(
-    String jobId,
-    void Function(ChatMessage m, int idx, PendingPart part) apply,
-  ) {
-    final id = jobId.trim();
-    if (id.isEmpty) return;
-    for (final chat in store.chats) {
-      for (final m in chat.messages) {
-        for (int i = 0; i < m.parts.length; i++) {
-          final part = m.parts[i];
-          if (part is PendingPart && part.jobId == id) {
-            apply(m, i, part);
-            return;
-          }
-        }
-      }
-    }
   }
 
   // ---------- щипок ----------
@@ -466,10 +401,10 @@ class ChatScreenState extends State<ChatScreen> {
     return route != null && route.isCurrent && !route.willHandlePopInternally;
   }
 
-  bool get workspaceBusy => _streaming || _attachments.isNotEmpty;
+  bool get workspaceBusy => _preparing || _textStreaming || _attachments.isNotEmpty;
 
   bool openFromWorkspace(Chat? chat, String draft) {
-    if (_streaming || _attachments.isNotEmpty) return false;
+    if (workspaceBusy) return false;
     if (chat == null) { store.startNew(); } else { store.open(chat); }
     _input.text = draft;
     _opened();
@@ -645,6 +580,17 @@ class ChatScreenState extends State<ChatScreen> {
   // ---------- отправка ----------
 
   Future<void> _send() async {
+    if (_preparing || _streaming) return;
+    final submission = ++_submission;
+    _preparing = true;
+    try {
+      await _prepareRequest();
+    } finally {
+      if (_submission == submission) _preparing = false;
+    }
+  }
+
+  Future<void> _prepareRequest() async {
     final txt = _input.text.trim();
     final hasReady =
         _attachments.any((a) => a.status == AttachmentStatus.ready);
@@ -730,6 +676,7 @@ class ChatScreenState extends State<ChatScreen> {
     setState(() => _attachments.clear());
     _atBottom = true;
     _userScrolledUp = false;
+    _preparing = false;
     await _runCompletion(chat, userApiContent: apiContent);
   }
 
@@ -872,90 +819,22 @@ class ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  /// Общий путь генерации изображения (используется и при отправке,
-  /// и при повторе из снимка).
   Future<void> _generateImage({
     required Chat chat,
     required String prompt,
     required _RetryConn conn,
     required Map<String, dynamic> parameters,
   }) async {
-    final reply = ChatMessage(id: newId(), role: 'assistant');
-    chat.messages.add(reply);
-    setState(() => _streaming = true);
-    store.touch(chat);
+    final ratio = parameters[ParamKeys.aspectRatio]?.toString().trim() ?? '';
+    final executor = ImagesApiExecutor(aspectRatio: ratio.isEmpty ? '1:1' : ratio);
+    final estimate = CostEstimator.estimate(modelId: conn.model, prompt: prompt);
     _toEnd();
-
-    final model = conn.model.trim();
-    final rawRatio = parameters[ParamKeys.aspectRatio]?.toString().trim() ?? '';
-    final aspectRatio = rawRatio.isNotEmpty ? rawRatio : '1:1';
-    final estimate = CostEstimator.estimate(
-      modelId: model,
-      prompt: prompt,
-    );
-    final executor = ImagesApiExecutor(aspectRatio: aspectRatio);
-    _imageAccepted = false;
-    _imageExecutor = executor;
-    final request = GenerationRequest(
-      baseUrl: conn.baseUrl,
-      apiKey: conn.apiKey,
-      model: model,
-      messages: <Map<String, dynamic>>[
-        <String, dynamic>{'role': 'user', 'content': prompt},
-      ],
-      stream: false,
-      parameters: parameters,
-      estimatedUsd: estimate.estimatedUsd,
-    );
-    GenError? genError;
-    try {
-      await for (final ev in executor.run(request)) {
-        if (ev is GenerationDelta) {
-          reply.content += ev.content;
-        } else if (ev is GenProgress) {
-          _imageAccepted = true;
-        } else if (ev is GenerationFailure) {
-          genError = ev.error;
-        }
-        _scheduleUi();
-      }
-    } catch (e) {
-      genError = GenErrorMapper.fromException(e);
-    }
-    _imageExecutor = null;
-    _imageAccepted = false;
-    if (genError == null && reply.content.isEmpty) {
-      // Остановка локального ожидания не отменяет уже отправленный POST.
-      genError = const ImageRequestUncertainError();
-    }
-
-    _uiTimer?.cancel();
-    _uiTimer = null;
-    if (genError != null) {
-      reply
-        ..errorCode = genError.code
-        ..errorText = GenErrorMapper.detailsOf(genError);
-    } else if (reply.content.isEmpty) {
-      chat.messages.remove(reply);
-    } else {
-      final usd = estimate.estimatedUsd ?? 0.0;
-      final costRub = usd > 0 ? usd * 95.0 : 1.5;
-      final tokens = (prompt.length / 4).ceil().clamp(1, 100000);
-      final imgCost = MessageCost(
-        promptTokens: tokens,
-        completionTokens: 0,
-        cost: costRub,
-      );
-      reply.parts.add(TextPart('', cost: imgCost));
-      chat.totalCost += imgCost.cost;
-    }
-    if (!mounted) {
-      await store.save();
-      return;
-    }
-    setState(() => _streaming = false);
-    store.touch(chat);
-    await store.save();
+    _preparing = false;
+    await mediaJobs.start(chat, executor, GenerationRequest(
+      baseUrl: conn.baseUrl, apiKey: conn.apiKey, model: conn.model,
+      messages: [{'role': 'user', 'content': prompt}],
+      stream: false, parameters: parameters, estimatedUsd: estimate.estimatedUsd,
+    ), video: false);
   }
 
   /// Генерация видео: асинхронная задача с PendingPart и прогрессом.
@@ -1008,115 +887,32 @@ class ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  /// Общий путь генерации видео (/v1/media через AsyncJobExecutor,
-  /// тот же, что и при обычной отправке; используется и при повторе).
   Future<void> _generateVideo({
     required Chat chat,
     required String prompt,
     required _RetryConn conn,
     required Map<String, dynamic> parameters,
   }) async {
-    final reply = ChatMessage(
-      id: newId(),
-      role: 'assistant',
-      parts: <MessagePart>[
-        const PendingPart(name: 'Генерация видео'),
-      ],
-    );
-    chat.messages.add(reply);
-    setState(() => _streaming = true);
-    store.touch(chat);
-    _toEnd();
-
-    final model = conn.model.trim();
-    final request = GenerationRequest(
-      baseUrl: conn.baseUrl,
-      apiKey: conn.apiKey,
-      model: model,
-      messages: <Map<String, dynamic>>[
-        <String, dynamic>{'role': 'user', 'content': prompt},
-      ],
-      stream: false,
-      parameters: parameters,
-      estimatedUsd: CostEstimator.estimate(
-        modelId: model,
-        prompt: prompt,
-      ).estimatedUsd,
-      // Гарантируем видео-маршрут: повтор не должен уйти в текстовый чат.
-      routeHint: ModelTypes.video,
-    );
-    GenError? genError;
-    var cancelled = false;
+    _preparing = true;
+    final snap = chat.messages.last.generationSnapshot;
+    double? rub;
     try {
-      await for (final ev in _genService.generate(request)) {
-        if (ev is GenProgress) {
-          _updateVideoPending(reply, jobId: ev.jobId, progress: ev.percent);
-        } else if (ev is GenCompleted) {
-          final path = ev.localPath.trim();
-          reply.parts
-            ..clear()
-            ..add(
-              path.isNotEmpty
-                  ? VideoPart.fromPath(path)
-                  : VideoPart.fromUrl(ev.remoteUrl),
-            );
-        } else if (ev is GenerationFailure) {
-          if (ev.error.message.contains('отменена')) {
-            cancelled = true;
-          } else {
-            genError = ev.error;
-          }
-        }
-        _scheduleUi();
-      }
-    } catch (e) {
-      genError = GenErrorMapper.fromException(e);
+      final entry = await providerCatalog.lookup(snap?.connectionId ?? '', conn.model);
+      rub = MediaPricing.estimateVideoRub(entry.mediaParams,
+          parameters[ParamKeys.duration] as int?, parameters[ParamKeys.resolution] as String?);
+    } catch (_) {
+      // A missing catalog price must not prevent a request.
     }
-
-    _uiTimer?.cancel();
-    _uiTimer = null;
-    if (cancelled || genError != null) {
-      reply.parts.clear();
-    }
-    if (genError != null) {
-      reply
-        ..errorCode = genError.code
-        ..errorText = GenErrorMapper.detailsOf(genError);
-    }
-    if (reply.parts.isEmpty &&
-        reply.content.isEmpty &&
-        reply.errorCode.isEmpty &&
-        chat.messages.isNotEmpty &&
-        identical(chat.messages.last, reply)) {
-      chat.messages.removeLast();
-    }
-    if (!mounted) {
-      await store.save();
-      return;
-    }
-    setState(() => _streaming = false);
-    store.touch(chat);
-    await store.save();
-  }
-
-  /// Обновляет ожидающую часть видео-задачи в сообщении [reply].
-  void _updateVideoPending(
-    ChatMessage reply, {
-    required String jobId,
-    required double progress,
-  }) {
-    for (int i = 0; i < reply.parts.length; i++) {
-      final part = reply.parts[i];
-      if (part is PendingPart) {
-        reply.parts[i] = PendingPart(
-          name: part.name,
-          localPath: part.localPath,
-          jobId: jobId.isNotEmpty ? jobId : part.jobId,
-          progress: progress,
-        );
-        return;
-      }
-    }
+    if (!mounted) return;
+    _toEnd();
+    _preparing = false;
+    await mediaJobs.start(chat, AsyncJobExecutor(), GenerationRequest(
+      baseUrl: conn.baseUrl, apiKey: conn.apiKey, model: conn.model,
+      messages: [{'role': 'user', 'content': prompt}],
+      stream: false, parameters: parameters,
+      estimatedUsd: rub == null ? null : rub / CurrencyFormat.rubRates['USD']!,
+      routeHint: ModelTypes.video,
+    ), video: true);
   }
 
   /// Сохраняет файлы из блоков ответа модели.
@@ -1221,7 +1017,7 @@ class ChatScreenState extends State<ChatScreen> {
   /// ведёт себя как раньше (текстовый повтор), без падения.
   Future<void> _regenerate() async {
     final chat = store.current;
-    if (chat == null || chat.messages.isEmpty || _streaming) return;
+    if (chat == null || chat.messages.isEmpty || _streaming || _preparing) return;
     if (chat.messages.last.role == 'assistant') chat.messages.removeLast();
     if (chat.messages.isEmpty) return;
     _atBottom = true;
@@ -1297,9 +1093,8 @@ class ChatScreenState extends State<ChatScreen> {
   }
 
   void _stop() {
-    _imageExecutor?.cancel();
-    _chatService.cancel();
-    _genService.cancel();
+    if (_textStreaming) _chatService.cancel();
+    mediaJobs.cancel(store.current);
   }
 
   Future<List<Tool>> _activeTools() async {
@@ -1319,19 +1114,13 @@ class ChatScreenState extends State<ChatScreen> {
   Future<void> _runCompletion(Chat chat, {dynamic userApiContent}) async {
     final reply = ChatMessage(id: newId(), role: 'assistant');
     chat.messages.add(reply);
-    setState(() => _streaming = true);
+    setState(() => _textStreaming = true);
     store.touch(chat);
     _toEnd();
 
     final cfg = effectiveConfig();
     final rawLvl = ReasoningMapper.fromId(settings.reasoningLevel);
-    final lvl = !_activeModel.current.reasoning
-        ? ReasoningLevel.off
-        : (rawLvl == ReasoningLevel.low
-            ? ReasoningLevel.medium
-            : (rawLvl == ReasoningLevel.xhigh || rawLvl == ReasoningLevel.max)
-                ? ReasoningLevel.high
-                : rawLvl);
+    final lvl = _activeModel.current.reasoning ? rawLvl : ReasoningLevel.off;
     final String? reasoningEffort =
         lvl == ReasoningLevel.off ? null : lvl.name;
     final msgs = <Map<String, dynamic>>[
@@ -1412,7 +1201,18 @@ class ChatScreenState extends State<ChatScreen> {
       chat.messages.remove(reply);
     }
     if (err == null && chat.messages.contains(reply)) {
-      final usageCost = MessageCost.fromUsage(lastUsage);
+      final usage = MessageCost.fromUsage(lastUsage);
+      // The persisted chat total and the display formatter use RUB.
+      final host = Uri.tryParse(cfg.baseUrl)?.host;
+      final currency = lastUsage?['currency'] == null && (host == 'routerai.ru' || host == 'polza.ai')
+          ? 'RUB' : usage?.currency.toUpperCase();
+      final rate = CurrencyFormat.rubRates[currency];
+      final usageCost = usage == null ? null : MessageCost(
+        currency: 'RUB',
+        cost: usage.cost * (rate ?? 0),
+        priceKnown: usage.priceKnown && rate != null,
+        promptTokens: usage.promptTokens, completionTokens: usage.completionTokens,
+      );
       if (usageCost != null) {
         reply.parts.add(TextPart(
           '',
@@ -1433,7 +1233,7 @@ class ChatScreenState extends State<ChatScreen> {
       await store.save();
       return;
     }
-    setState(() => _streaming = false);
+    setState(() => _textStreaming = false);
     store.touch(chat);
     await store.save();
     if (err == null &&
@@ -1448,7 +1248,7 @@ class ChatScreenState extends State<ChatScreen> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge(<Listenable>[store, settings, presets]),
+      listenable: Listenable.merge(<Listenable>[store, settings, presets, mediaJobs]),
       builder: (context, _) {
         final chat = store.current;
         final p = settings.palette;
@@ -1603,9 +1403,7 @@ class ChatScreenState extends State<ChatScreen> {
                       key: ValueKey(m.id),
                       message: m,
                       streaming: live,
-                      imageStatus: live && _imageExecutor != null
-                          ? (_imageAccepted ? 'Ожидаем изображение от провайдера…' : 'Отправляем запрос на генерацию…')
-                          : null,
+                      imageStatus: live ? mediaJobs.imageStatus(chat) : null,
                       onRegenerate: canRegen ? _regenerate : null,
                     );
                     if (isLast && !_streaming && m.role == 'user') {

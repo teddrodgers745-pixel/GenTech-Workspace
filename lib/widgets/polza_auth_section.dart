@@ -7,12 +7,13 @@ import '../app_state.dart';
 import '../core/auth/polza_auth_service.dart';
 import '../theme.dart';
 import 'connection_models_panel.dart';
+import 'account_metric.dart';
 
 /// Карточка аккаунта Polza AI (OAuth 2.0 PKCE) — первая секция настроек.
 ///
 /// До входа: кнопка «Войти через Polza» (системный браузер + локальный
 /// loopback-перехват редиректа), состояние ожидания и ручной ввод
-/// кода/ключа. После входа: статус, email/имя, маскированный токен,
+/// кода/ключа. После входа видны статус, email,
 /// баланс с обновлением, лимиты с прогресс-баром, «Пополнить» и «Выйти».
 ///
 /// Панель «Загрузить модели» рендерится снаружи, сразу под карточкой.
@@ -193,7 +194,7 @@ class _PolzaAuthSectionState extends State<PolzaAuthSection> {
                       Text(
                         'Polza AI',
                         style: TextStyle(
-                          fontSize: 17,
+                          fontSize: 19,
                           fontWeight: FontWeight.w700,
                           color: p.text,
                         ),
@@ -363,7 +364,7 @@ class _PolzaAuthSectionState extends State<PolzaAuthSection> {
                       Text(
                         'Polza AI',
                         style: TextStyle(
-                          fontSize: 17,
+                          fontSize: 19,
                           fontWeight: FontWeight.w700,
                           color: p.text,
                         ),
@@ -371,20 +372,9 @@ class _PolzaAuthSectionState extends State<PolzaAuthSection> {
                       _badge('Подключено', p.success, p),
                     ],
                   ),
-                  const SizedBox(height: 3),
-                  // Email и маскированный токен переносятся целиком —
-                  // текст не обрезается многоточием.
-                  Text(
-                    (acc?.email.isNotEmpty == true)
-                        ? '${acc!.email} • ${polzaAuth.maskedToken}'
-                        : 'Токен: ${polzaAuth.maskedToken}',
-                    softWrap: true,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: p.muted,
-                      height: 1.3,
-                    ),
-                  ),
+                  if (acc?.email.isNotEmpty == true)
+                    Text(acc!.email, softWrap: true,
+                        style: TextStyle(fontSize: 12, color: p.muted)),
                 ],
               ),
             ),
@@ -410,10 +400,10 @@ class _PolzaAuthSectionState extends State<PolzaAuthSection> {
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(child: _infoBox(p, 'Баланс', balanceText)),
+            Expanded(child: accountMetric(p, 'Баланс', balanceText)),
             const SizedBox(width: 10),
             Expanded(
-              child: _infoBox(
+              child: accountMetric(
                 p,
                 'Лимиты и квота',
                 limitText,
@@ -455,52 +445,4 @@ class _PolzaAuthSectionState extends State<PolzaAuthSection> {
     );
   }
 
-  Widget _infoBox(
-    Palette p,
-    String label,
-    String value, {
-    double? progress,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: p.bg.withValues(alpha: 0.55),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: p.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            softWrap: true,
-            style: TextStyle(fontSize: 11.5, color: p.muted),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            softWrap: true,
-            style: TextStyle(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w700,
-              color: p.text,
-              height: 1.25,
-            ),
-          ),
-          if (progress != null) ...[
-            const SizedBox(height: 6),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: LinearProgressIndicator(
-                value: progress,
-                minHeight: 4,
-                color: p.accent,
-                backgroundColor: p.border,
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
 }

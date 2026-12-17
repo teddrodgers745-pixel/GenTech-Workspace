@@ -36,7 +36,10 @@ abstract final class CurrencyFormat {
   /// Готовая строка вида '1,23 $' (запятая как десятичный разделитель).
   static String format(double rubAmount, String currency) {
     final v = convertFromRub(rubAmount, currency);
-    final s = v.toStringAsFixed(2);
+    var s = v.toStringAsFixed(4);
+    while (s.endsWith('0') && s.length - s.indexOf('.') > 3) {
+      s = s.substring(0, s.length - 1);
+    }
     return '${s.replaceAll('.', ',')} ${symbolFor(currency)}';
   }
 }

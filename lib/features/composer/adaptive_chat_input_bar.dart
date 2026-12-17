@@ -8,6 +8,9 @@ import '../../core/generation/active_model_controller.dart';
 import '../../core/generation/model_type_override_store.dart' show ModelTypes;
 import '../../core/generation/user_param_override_store.dart';
 import 'widgets/manual_params_sheet.dart';
+import 'widgets/parameter_toggle.dart';
+import '../../core/models/media_pricing.dart';
+import '../../core/utils/currency_format.dart';
 import '../../core/models/active_model_capabilities.dart';
 import '../../core/models/param_spec.dart';
 import '../../models/model_config.dart';
@@ -77,6 +80,7 @@ class _AdaptiveChatInputBarState extends State<AdaptiveChatInputBar> {
   TextEditingController? _internalController;
   final FocusNode _focus = FocusNode();
 
+  bool _expanded = false;
   String _selectedRatio = '1:1';
   int? _selectedDuration;
   String? _selectedResolution;
@@ -101,8 +105,8 @@ class _AdaptiveChatInputBarState extends State<AdaptiveChatInputBar> {
   @override
   void didUpdateWidget(covariant AdaptiveChatInputBar oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final modelChanged = oldWidget.capabilities.normalizedId !=
-        widget.capabilities.normalizedId;
+    final modelChanged =
+        oldWidget.capabilities.normalizedId != widget.capabilities.normalizedId;
     if (modelChanged) _override = null;
     if (modelChanged ||
         oldWidget.capabilities.params != widget.capabilities.params ||
@@ -132,39 +136,27 @@ class _AdaptiveChatInputBarState extends State<AdaptiveChatInputBar> {
     return <String>[for (final r in ImageGenMode.aspectRatios) r.id];
   }
 
-  /// Длительности для чипсов панели: только значения, перечисленные
-  /// каталогом (`duration.values`), либо заданные пользователем.
-  /// Диапазон min..max значениями не считается: у Seedance в каталоге
-  /// Polza есть лишь границы 4..15 и default 15, поэтому выдуманных
-  /// чипсов (5 с, 8 с и т.п.) быть не должно — дефолт берётся из каталога
-  /// через [ActiveModelController].
-  List<int> _availableDurations() {
-    final ov = _override?.durations;
-    if (ov != null && !ov.isEmpty) return _durationList(ov);
-    final d = widget.capabilities.params?.durations;
-    if (d == null || d.isEmpty) return const <int>[];
-    final disc = d.discrete;
-    if (disc == null || disc.isEmpty) return const <int>[];
-    return List<int>.of(disc);
-  }
+  DurationRange? get _range =>
+      _override?.durations ?? widget.capabilities.params?.durations;
 
-  /// Длительности из диапазона/списка: дискретный список либо шаг 5 с
-  /// внутри min..max (не более 10 вариантов), иначе [5, 10].
-  static List<int> _durationList(DurationRange d) {
-    final disc = d.discrete;
-    if (disc != null && disc.isNotEmpty) return List<int>.of(disc);
-    final min = d.min;
-    final max = d.max;
-    if (min != null && max != null && max >= min) {
-      final list = <int>[];
-      for (int v = min; v <= max && list.length < 10; v += 5) {
-        list.add(v);
-      }
-      if (list.isNotEmpty) return list;
+  List<int> _availableDurations() {
+    final range = _range;
+    if (range == null) return const [];
+    final list = range.discrete?.where((n) => n > 0).toSet().toList();
+    if (list != null && list.isNotEmpty) return list;
+    final min = range.min;
+    final max = range.max;
+    if (min != null &&
+        max != null &&
+        min > 0 &&
+        max >= min &&
+        max - min <= 120) {
+      return [for (var n = min; n <= max; n++) n];
     }
-    final only = min ?? max;
-    if (only != null) return <int>[only];
-    return const <int>[5, 10];
+    return {min, range.defaultValue, max}
+        .whereType<int>()
+        .where((n) => n > 0)
+        .toList();
   }
 
   List<String> _availableResolutions() {
@@ -199,9 +191,11 @@ class _AdaptiveChatInputBarState extends State<AdaptiveChatInputBar> {
       _selectedDuration = null;
     }
     if (durations.isNotEmpty) {
-      if (_selectedDuration == null ||
-          !durations.contains(_selectedDuration)) {
-        _selectedDuration = durations.first;
+      if (_selectedDuration == null || !durations.contains(_selectedDuration)) {
+        final preferred =
+            _range?.defaultValue ?? ActiveModelController.selectedDuration;
+        _selectedDuration =
+            durations.contains(preferred) ? preferred : durations.first;
       }
     } else {
       // Каталог не перечислил значения (только диапазон min..max):
@@ -372,11 +366,20 @@ class _AdaptiveChatInputBarState extends State<AdaptiveChatInputBar> {
         final durations = isVideo ? _availableDurations() : const <int>[];
         final resolutions = _availableResolutions();
         final qualities = _availableQualities();
-        final hasSpec =
-            _override != null || widget.capabilities.params != null;
+        final price = isVideo && settings.showCost
+            ? MediaPricing.estimateVideoRub(widget.capabilities.mediaParams,
+                _selectedDuration, _selectedResolution)
+            : null;
+        final summary = [
+          isVideo ? 'Видео' : 'Изображение',
+          if (_selectedRatio.isNotEmpty) _selectedRatio,
+          if (isVideo && _selectedDuration != null) '$_selectedDuration с',
+          if (_selectedResolution != null) _selectedResolution!,
+          if (_selectedQuality != null) _selectedQuality!,
+        ].join(' · ');
 
         return Padding(
-          padding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
+          padding: const EdgeInsets.fromLTRB(8, 2, 8, 4),
           child: AnimatedSize(
             duration: const Duration(milliseconds: 180),
             alignment: Alignment.bottomCenter,
@@ -404,147 +407,120 @@ class _AdaptiveChatInputBarState extends State<AdaptiveChatInputBar> {
                   ),
                 ],
               ),
-              padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+              padding: const EdgeInsets.fromLTRB(10, 6, 10, 4),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: p.accent.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              isVideo
-                                  ? Icons.videocam_rounded
-                                  : Icons.image_rounded,
-                              size: 15,
-                              color: p.accent,
-                            ),
-                            const SizedBox(width: 5),
-                            Text(
-                              isVideo ? 'Видео' : 'Изображение',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: p.accent,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      for (final ratio in ratios)
-                        _paramChip(
-                          p: p,
-                          icon: Icons.crop_rounded,
-                          label: ratio,
-                          selected: _selectedRatio == ratio,
-                          onTap: widget.streaming
-                              ? null
-                              : () {
-                                  HapticFeedback.selectionClick();
-                                  setState(() => _selectedRatio = ratio);
-                                  ActiveModelController
-                                      .updateSelectedMediaParams(
-                                    aspectRatio: ratio,
-                                  );
-                                  widget.onAspectRatioChanged?.call(ratio);
-                                },
-                        ),
-                      if (isVideo && durations.isNotEmpty)
-                        for (final sec in durations)
-                          _paramChip(
-                            p: p,
-                            icon: Icons.timer_outlined,
-                            label: '${sec}с',
-                            selected: _selectedDuration == sec,
-                            onTap: widget.streaming
-                                ? null
-                                : () {
-                                    HapticFeedback.selectionClick();
-                                    setState(() => _selectedDuration = sec);
-                                    ActiveModelController
-                                        .updateSelectedMediaParams(
-                                      duration: sec,
-                                    );
-                                    widget.onDurationChanged?.call(sec);
-                                  },
-                          ),
-                      if (resolutions.isNotEmpty)
-                        for (final res in resolutions)
-                          _paramChip(
-                            p: p,
-                            icon: Icons.high_quality_outlined,
-                            label: res,
-                            selected: _selectedResolution == res,
-                            onTap: widget.streaming
-                                ? null
-                                : () {
-                                    HapticFeedback.selectionClick();
-                                    setState(() => _selectedResolution = res);
-                                    ActiveModelController
-                                        .updateSelectedMediaParams(
-                                      resolution: res,
-                                    );
-                                    widget.onResolutionChanged?.call(res);
-                                  },
-                          ),
-                      if (qualities.isNotEmpty)
-                        for (final q in qualities)
-                          _paramChip(
-                            p: p,
-                            icon: Icons.auto_awesome_outlined,
-                            label: q,
-                            selected: _selectedQuality == q,
-                            onTap: widget.streaming
-                                ? null
-                                : () {
-                                    HapticFeedback.selectionClick();
-                                    setState(() => _selectedQuality = q);
-                                    ActiveModelController
-                                        .updateSelectedMediaParams(
-                                      quality: q,
-                                    );
-                                    widget.onQualityChanged?.call(q);
-                                  },
-                          ),
-                      if (!hasSpec)
-                        ActionChip(
-                          visualDensity: VisualDensity.compact,
-                          avatar: Icon(
-                            Icons.tune_rounded,
-                            size: 15,
-                            color: p.accent,
-                          ),
-                          label: Text(
-                            'Указать параметры вручную',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: p.accent,
-                            ),
-                          ),
-                          backgroundColor: p.accent.withValues(alpha: 0.10),
-                          side: BorderSide(
-                            color: p.accent.withValues(alpha: 0.35),
-                          ),
-                          onPressed: _openManualParamsDialog,
-                        ),
-                    ],
+                  ParameterToggle(
+                    icon: isVideo
+                        ? Icons.videocam_outlined
+                        : Icons.image_outlined,
+                    summary: summary,
+                    expanded: _expanded,
+                    onTap: () => setState(() => _expanded = !_expanded),
                   ),
-                  const SizedBox(height: 6),
+                  if (_expanded)
+                    ConstrainedBox(
+                        constraints: BoxConstraints(
+                            maxHeight: MediaQuery.sizeOf(context).height * .2),
+                        child: SingleChildScrollView(
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                              if (ratios.isNotEmpty)
+                                _options([
+                                  for (final ratio in ratios)
+                                    _paramChip(
+                                      p: p,
+                                      icon: Icons.crop_rounded,
+                                      label: ratio,
+                                      selected: _selectedRatio == ratio,
+                                      onTap: widget.streaming
+                                          ? null
+                                          : () {
+                                              HapticFeedback.selectionClick();
+                                              setState(
+                                                  () => _selectedRatio = ratio);
+                                              ActiveModelController
+                                                  .updateSelectedMediaParams(
+                                                aspectRatio: ratio,
+                                              );
+                                              widget.onAspectRatioChanged
+                                                  ?.call(ratio);
+                                            },
+                                    ),
+                                ]),
+                              if (isVideo && durations.isNotEmpty)
+                                _options([
+                                  for (final sec in durations)
+                                    _paramChip(
+                                      p: p,
+                                      icon: Icons.timer_outlined,
+                                      label: '$sec с',
+                                      selected: _selectedDuration == sec,
+                                      onTap: widget.streaming
+                                          ? null
+                                          : () {
+                                              HapticFeedback.selectionClick();
+                                              setState(() =>
+                                                  _selectedDuration = sec);
+                                              ActiveModelController
+                                                  .updateSelectedMediaParams(
+                                                duration: sec,
+                                              );
+                                              widget.onDurationChanged
+                                                  ?.call(sec);
+                                            },
+                                    ),
+                                ]),
+                              if (resolutions.isNotEmpty)
+                                _options([
+                                  for (final res in resolutions)
+                                    _paramChip(
+                                      p: p,
+                                      icon: Icons.high_quality_outlined,
+                                      label: res,
+                                      selected: _selectedResolution == res,
+                                      onTap: widget.streaming
+                                          ? null
+                                          : () {
+                                              HapticFeedback.selectionClick();
+                                              setState(() =>
+                                                  _selectedResolution = res);
+                                              ActiveModelController
+                                                  .updateSelectedMediaParams(
+                                                resolution: res,
+                                              );
+                                              widget.onResolutionChanged
+                                                  ?.call(res);
+                                            },
+                                    ),
+                                ]),
+                              if (qualities.isNotEmpty)
+                                _options([
+                                  for (final q in qualities)
+                                    _paramChip(
+                                      p: p,
+                                      icon: Icons.auto_awesome_outlined,
+                                      label: q,
+                                      selected: _selectedQuality == q,
+                                      onTap: widget.streaming
+                                          ? null
+                                          : () {
+                                              HapticFeedback.selectionClick();
+                                              setState(
+                                                  () => _selectedQuality = q);
+                                              ActiveModelController
+                                                  .updateSelectedMediaParams(
+                                                quality: q,
+                                              );
+                                              widget.onQualityChanged?.call(q);
+                                            },
+                                    ),
+                                ]),
+                            ]))),
+                  const SizedBox(height: 4),
                   TextField(
                     controller: _effectiveController,
                     focusNode: _focus,
@@ -566,8 +542,7 @@ class _AdaptiveChatInputBarState extends State<AdaptiveChatInputBar> {
                       border: InputBorder.none,
                       enabledBorder: InputBorder.none,
                       focusedBorder: InputBorder.none,
-                      contentPadding:
-                          const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                      contentPadding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
                     ),
                     minLines: 1,
                     maxLines: 5,
@@ -577,12 +552,10 @@ class _AdaptiveChatInputBarState extends State<AdaptiveChatInputBar> {
                       TextButton.icon(
                         style: TextButton.styleFrom(
                           visualDensity: VisualDensity.compact,
-                          padding:
-                              const EdgeInsets.symmetric(horizontal: 10),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
                         ),
-                        onPressed: widget.streaming
-                            ? null
-                            : _openManualParamsDialog,
+                        onPressed:
+                            widget.streaming ? null : _openManualParamsDialog,
                         icon: Icon(
                           Icons.tune_rounded,
                           size: 16,
@@ -593,7 +566,17 @@ class _AdaptiveChatInputBarState extends State<AdaptiveChatInputBar> {
                           style: TextStyle(fontSize: 12.5, color: p.muted),
                         ),
                       ),
-                      const Spacer(),
+                      Expanded(
+                          child: price == null
+                              ? const SizedBox.shrink()
+                              : FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                      '≈ ${CurrencyFormat.format(price, settings.currency)}',
+                                      style: TextStyle(
+                                          fontSize: 12,
+                                          color: p.accent,
+                                          fontWeight: FontWeight.w600)))),
                       IconButton(
                         tooltip: 'Голосовой ввод',
                         padding: EdgeInsets.zero,
@@ -607,8 +590,7 @@ class _AdaptiveChatInputBarState extends State<AdaptiveChatInputBar> {
                         visualDensity: VisualDensity.compact,
                         iconSize: 24,
                         icon: Icon(Icons.mic, size: 24, color: p.muted),
-                        onPressed:
-                            widget.streaming ? null : widget.onToggleMic,
+                        onPressed: widget.streaming ? null : widget.onToggleMic,
                       ),
                       const SizedBox(width: 8),
                       IconButton.filled(
@@ -660,6 +642,14 @@ class _AdaptiveChatInputBarState extends State<AdaptiveChatInputBar> {
       },
     );
   }
+
+  Widget _options(List<Widget> children) => Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(spacing: 6, children: children),
+        ),
+      );
 
   Widget _paramChip({
     required Palette p,

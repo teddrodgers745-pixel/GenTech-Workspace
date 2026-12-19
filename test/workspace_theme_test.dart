@@ -78,8 +78,8 @@ void main() {
 
     Future<void> mcp() async {
       await tap(find.byTooltip('Открыть настройки'));
-      await tap(find.text('Поиск и инструменты'));
-      await tap(find.text('Коннекторы'));
+      await tap(find.text('Интеграции'));
+      await tap(find.text('MCP-серверы'));
     }
 
     await mcp();

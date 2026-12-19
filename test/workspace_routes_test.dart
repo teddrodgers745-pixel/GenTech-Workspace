@@ -39,6 +39,56 @@ void main() {
     await t.pumpAndSettle();
   }
 
+  testWidgets('System back closes the drawer without leaving home', (t) async {
+    await start(t);
+    await tap(t, find.byIcon(Icons.menu));
+    expect(find.byType(Drawer), findsOneWidget);
+    await back(t);
+    expect(find.byType(Drawer), findsNothing);
+    await tap(t, find.byTooltip('Открыть настройки'));
+    expect(find.byType(SettingsScreen), findsOneWidget);
+  });
+
+  testWidgets('Tools replace MCP in both drawers and preserve drafts',
+      (t) async {
+    await start(t);
+    Future<void> checkDrawer(String draft) async {
+      await tap(t, find.byIcon(Icons.menu));
+      final drawer = find.byType(Drawer);
+      expect(find.descendant(of: drawer, matching: find.textContaining('MCP')),
+          findsNothing);
+      await tap(
+          t, find.descendant(of: drawer, matching: find.text('Инструменты')));
+      expect(find.text('Добавить инструмент'), findsOneWidget);
+      await back(t);
+      expect(find.text(draft), findsOneWidget);
+    }
+
+    await t.enterText(find.byKey(const Key('workspace-prompt')), 'На главной');
+    await checkDrawer('На главной');
+    await tap(t, find.text('История'));
+    await tap(t, find.text('План'));
+    await t.enterText(find.byType(TextField), 'В диалоге');
+    await checkDrawer('В диалоге');
+    expect(store.current?.id, 'one');
+  });
+
+  testWidgets('Search settings stay independent of integration management',
+      (t) async {
+    await start(t);
+    await tap(t, find.byTooltip('Открыть настройки'));
+    await tap(t, find.text('Поиск в интернете'));
+    expect(find.text('Режим поиска'), findsOneWidget);
+    expect(find.text('MCP-серверы'), findsNothing);
+    await back(t);
+    await tap(t, find.text('Интеграции'));
+    expect(find.text('Режим поиска'), findsNothing);
+    await tap(t, find.text('Инструменты'));
+    expect(find.text('Добавить инструмент'), findsOneWidget);
+    await back(t);
+    expect(find.text('MCP-серверы'), findsOneWidget);
+  });
+
   testWidgets('Back from settings and MCP restores the chat and both drafts',
       (t) async {
     await start(t);
@@ -56,12 +106,12 @@ void main() {
     await tap(t, find.text('Подключения'));
     expect(find.text('https://example.com/v1'), findsOneWidget);
     await back(t);
-    await tap(t, find.text('Поиск и инструменты'));
-    await tap(t, find.text('Коннекторы'));
+    await tap(t, find.text('Интеграции'));
+    await tap(t, find.text('MCP-серверы'));
     expect(find.byType(McpScreen, skipOffstage: false), findsOneWidget);
     expect(find.byType(McpScreen), findsOneWidget);
     await back(t);
-    expect(find.text('Коннекторы'), findsOneWidget);
+    expect(find.text('MCP-серверы'), findsOneWidget);
     await back(t);
     await back(t);
     expect(find.text('Текст вопроса'), findsOneWidget);

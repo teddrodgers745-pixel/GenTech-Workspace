@@ -12,6 +12,7 @@ class ConsoleHome extends StatelessWidget {
       {super.key,
       required this.prompt,
       this.drawer,
+      this.onDrawerChanged,
       required this.onSubmit,
       required this.onNewChat,
       required this.onModels,
@@ -23,6 +24,7 @@ class ConsoleHome extends StatelessWidget {
       required this.onChat});
   final TextEditingController prompt;
   final Widget? drawer;
+  final ValueChanged<bool>? onDrawerChanged;
   final VoidCallback onSubmit,
       onNewChat,
       onModels,
@@ -40,6 +42,7 @@ class ConsoleHome extends StatelessWidget {
         final p = palettes.first;
         return Scaffold(
           drawer: drawer,
+          onDrawerChanged: onDrawerChanged,
           appBar: AppBar(
               toolbarHeight: 68,
               titleTextStyle: Theme.of(context)

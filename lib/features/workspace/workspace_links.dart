@@ -5,7 +5,8 @@ enum SettingsArea {
   profiles('Модели и пресеты', Icons.layers_outlined),
   appearance('Оформление', Icons.palette_outlined),
   chat('Ответы и стоимость', Icons.chat_bubble_outline),
-  search('Поиск и инструменты', Icons.manage_search_rounded);
+  integrations('Интеграции', Icons.extension_outlined),
+  search('Поиск в интернете', Icons.manage_search_rounded);
 
   const SettingsArea(this.title, this.icon);
   final String title;

@@ -165,6 +165,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
   final _homeTheme = buildTheme(palettes.first);
   bool _homePageOpen = false;
+  bool _homeDrawerOpen = false;
 
   Future<void> _openHomePage(Widget page) async {
     setState(() => _homePageOpen = true);
@@ -189,7 +190,11 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         openGallery: () => _follow(2),
         openMcp: () => _follow(3),
         child: PopScope<Object?>(
-            canPop: _returnTabs.isEmpty && !(_index == 4 && _inSettingsArea),
+            // The home drawer adds local history inside the nested navigator.
+            // Keep Android Back here until that entry has been dismissed.
+            canPop: _returnTabs.isEmpty &&
+                !(_index == 0 && _homeDrawerOpen) &&
+                !(_index == 4 && _inSettingsArea),
             child: Scaffold(
               backgroundColor: palette.bg,
               body: IndexedStack(index: _index, children: [
@@ -226,6 +231,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       builder: (context) => Theme(
           data: _homeTheme,
           child: ConsoleHome(
+            onDrawerChanged: (open) => setState(() => _homeDrawerOpen = open),
             drawer: Theme(
               data: Theme.of(context),
               child: HistoryDrawer(

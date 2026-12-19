@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../app_state.dart';
 import '../models.dart';
+import '../ui/screens/tools_screen.dart';
 import '../features/workspace/workspace_links.dart';
 import '../core/utils/currency_format.dart';
 import '../features/gallery/artifacts_gallery_screen.dart';
@@ -65,16 +66,18 @@ class HistoryDrawer extends StatelessWidget {
                     );
                   },
                 ),
-                if (links != null)
-                  ListTile(
-                    dense: true,
-                    leading: Icon(Icons.extension_outlined, color: p.accent),
-                    title: const Text('MCP'),
-                    onTap: () {
-                      Navigator.pop(context);
-                      links.openMcp();
-                    },
-                  ),
+                ListTile(
+                  dense: true,
+                  leading: Icon(Icons.build_outlined, color: p.accent),
+                  title: const Text('Инструменты'),
+                  onTap: () {
+                    final nav = Navigator.of(context);
+                    nav.pop();
+                    nav.push(MaterialPageRoute<void>(
+                      builder: (_) => const ToolsScreen(),
+                    ));
+                  },
+                ),
                 const Divider(height: 1),
                 const Padding(
                   padding: EdgeInsets.fromLTRB(14, 14, 14, 4),

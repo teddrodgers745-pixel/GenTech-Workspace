@@ -296,7 +296,8 @@ class SettingsScreenState extends State<SettingsScreen> {
       SettingsArea.appearance:
           '${p.name} · ${settings.bodyFont} · ${settings.fontSizeN.value.round()}',
       SettingsArea.chat: 'Озвучка, расходы и валюта',
-      SettingsArea.search: 'Поиск в сети, HTTP и MCP',
+      SettingsArea.integrations: 'MCP-серверы и HTTP-инструменты',
+      SettingsArea.search: 'Режим поиска и источники данных',
     };
     return ListView(
       primary: false,
@@ -649,37 +650,42 @@ class SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
           ],
-        SettingsArea.search => [
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(Icons.build_outlined, color: p.accent),
-              title: const Text('Инструменты'),
-              subtitle: Text(
-                'Внешние инструменты, которые модель сможет вызывать',
-                style: TextStyle(color: p.muted, fontSize: 12),
-              ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const ToolsScreen()),
+        SettingsArea.integrations => [
+            Card(
+              child: ListTile(
+                leading: Icon(Icons.dns_outlined, color: p.accent),
+                title: const Text('MCP-серверы'),
+                subtitle: Text(
+                  settings.mcpEnabled
+                      ? 'Подключение серверов и выбор источников данных'
+                      : 'Использование серверов выключено',
+                  style: TextStyle(color: p.muted, fontSize: 12),
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: WorkspaceLinks.maybeOf(context)?.openMcp ??
+                    () => Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const McpScreen()),
+                        ),
               ),
             ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(Icons.dns_outlined, color: p.accent),
-              title: const Text('Коннекторы'),
-              subtitle: Text(
-                'Подключение MCP-серверов и внешних источников данных',
-                style: TextStyle(color: p.muted, fontSize: 12),
+            const SizedBox(height: 9),
+            Card(
+              child: ListTile(
+                leading: Icon(Icons.build_outlined, color: p.accent),
+                title: const Text('Инструменты'),
+                subtitle: Text(
+                  'Настройка HTTP-запросов и список инструментов MCP',
+                  style: TextStyle(color: p.muted, fontSize: 12),
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const ToolsScreen()),
+                ),
               ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: WorkspaceLinks.maybeOf(context)?.openMcp ??
-                  () => Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const McpScreen()),
-                      ),
             ),
-            const SearchSettingsSection(),
           ],
+        SettingsArea.search => [const SearchSettingsSection()],
       };
 }

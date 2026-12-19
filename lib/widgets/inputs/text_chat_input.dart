@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../app_state.dart';
-import '../../features/composer/widgets/parameter_toggle.dart';
 import '../../core/models/active_model_capabilities.dart';
 import '../../core/search/search_controller.dart';
 import '../../core/search/search_strategy.dart';
@@ -57,7 +56,6 @@ class TextChatInput extends StatefulWidget {
 }
 
 class _TextChatInputState extends State<TextChatInput> {
-  bool _expanded = false;
   TextEditingController? _internalController;
 
   /// Фокус поля сообщения: капсула подсвечивает обводку акцентом.
@@ -286,19 +284,6 @@ class _TextChatInputState extends State<TextChatInput> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (_expanded)
-                    Align(
-                        alignment: Alignment.centerLeft,
-                        child: Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          children: [
-                            if (widget.capabilities.reasoning &&
-                                widget.capabilities.reasoningLevels.isNotEmpty)
-                              _reasoningCapsule(p),
-                            _searchCapsule(p),
-                          ],
-                        )),
                   TextField(
                     controller: _effectiveController,
                     focusNode: _focus,
@@ -329,24 +314,15 @@ class _TextChatInputState extends State<TextChatInput> {
                     overflowAlignment: OverflowBarAlignment.end,
                     overflowSpacing: 6,
                     children: [
-                      ParameterToggle(
-                        icon: Icons.tune_rounded,
-                        summary: _expanded
-                            ? 'Скрыть'
-                            : [
-                                if (widget.capabilities.reasoning &&
-                                    widget.capabilities.reasoningLevels
-                                        .isNotEmpty)
-                                  'Мышление · ${formatReasoningLabel(_effectiveReasoningId(widget.capabilities.reasoningLevels))}',
-                                if (chatSearch.enabled) 'Поиск',
-                                if (!chatSearch.enabled &&
-                                    (!widget.capabilities.reasoning ||
-                                        widget.capabilities.reasoningLevels
-                                            .isEmpty))
-                                  'Параметры',
-                              ].join(' · '),
-                        expanded: _expanded,
-                        onTap: () => setState(() => _expanded = !_expanded),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          if (widget.capabilities.reasoning &&
+                              widget.capabilities.reasoningLevels.isNotEmpty)
+                            _reasoningCapsule(p),
+                          _searchCapsule(p),
+                        ],
                       ),
                       // ПРАВАЯ ГРУППА: [Скрепка] -> [Микрофон] -> [Отправить]
                       Row(

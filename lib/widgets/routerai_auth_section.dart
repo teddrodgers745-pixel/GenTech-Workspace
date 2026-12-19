@@ -309,9 +309,7 @@ class _RouterAiAuthSectionState extends State<RouterAiAuthSection> {
   }
 
   Widget _buildAuthed(BuildContext context, Palette p) {
-    final isActive =
-        settings.baseUrl.trim() == RouterAiAuthService.routeraiBaseUrl &&
-            settings.apiKey.trim() == routerAiAuth.accessToken.trim();
+    final isActive = defaultChatModel.connectionId == 'routerai';
     final usage = routerAiAuth.usage;
     final busy = routerAiAuth.loadingUsage;
     final limit = usage?.limit;
@@ -411,9 +409,12 @@ class _RouterAiAuthSectionState extends State<RouterAiAuthSection> {
           children: [
             if (!isActive && !disabled)
               FilledButton.tonalIcon(
-                onPressed: routerAiAuth.applyToSettings,
+                onPressed: () async {
+                  await presets.clearActive();
+                  routerAiAuth.applyToSettings();
+                },
                 icon: const Icon(Icons.check_circle_outline, size: 18),
-                label: const Text('Использовать в чате'),
+                label: const Text('Для новых чатов'),
               ),
             OutlinedButton.icon(
               onPressed: () => _confirmLogout(context),

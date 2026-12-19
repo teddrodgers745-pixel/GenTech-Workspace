@@ -69,30 +69,37 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
-    Future<void> tab(String name) async {
-      await tester.tap(find.widgetWithText(NavigationDestination, name));
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      await tester.tap(finder);
       await tester.pumpAndSettle();
     }
 
-    await tab('MCP');
-    await tab('Главная');
+    Future<void> mcp() async {
+      await tap(find.byTooltip('Открыть настройки'));
+      await tap(find.text('Поиск и инструменты'));
+      await tap(find.text('Коннекторы'));
+    }
+
+    await mcp();
+    for (var i = 0; i < 3; i++) {
+      await tap(find.byType(BackButton));
+    }
     final toggle = find.byType(ThemeToggleAction);
     expect(toggle, findsNothing);
-    await tab('Чаты');
+    await tap(find.text('История'));
     for (final id in ['sepia', 'amoled', 'light', 'dark']) {
       await tester.tap(toggle);
       await tester.pumpAndSettle();
       expect(settings.paletteId, id);
-      await tab('Главная');
+      await tap(find.byType(BackButton));
       expect(toggle, findsNothing);
       expect(
           Theme.of(tester.element(find.text('Workspace'))).colorScheme.surface,
           palettes.first.bg);
-      expect(
-          NavigationBarTheme.of(tester.element(find.byType(NavigationBar)))
-              .backgroundColor,
-          palettes.first.bg);
-      await tab('Чаты');
+
+      await tap(find.text('История'));
       expect(settings.paletteId, id);
       expect(Theme.of(tester.element(toggle)).colorScheme.surface,
           settings.palette.bg);
@@ -105,23 +112,17 @@ void main() {
     await tester.tap(find.text('Светлая'));
     await tester.pumpAndSettle();
     expect(settings.paletteId, 'light');
-    await tab('Главная');
+    await tap(find.byType(BackButton));
     await tester.tap(find.text('Инструменты'));
     await tester.pumpAndSettle();
     expect(Theme.of(tester.element(toggle)).colorScheme.surface,
         settings.palette.bg);
-    expect(
-        NavigationBarTheme.of(tester.element(find.byType(NavigationBar)))
-            .backgroundColor,
-        settings.palette.bg);
+
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(toggle, findsNothing);
-    expect(
-        NavigationBarTheme.of(tester.element(find.byType(NavigationBar)))
-            .backgroundColor,
-        palettes.first.bg);
-    await tab('MCP');
+
+    await mcp();
     expect(toggle, findsOneWidget);
     final tile =
         tester.widget<SwitchListTile>(find.byType(SwitchListTile).first);
@@ -154,9 +155,9 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(NavigationDestination, 'Чаты'));
+    await tester.tap(find.byIcon(Icons.menu));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Диалог'));
+    await tester.tap(find.widgetWithText(ListTile, 'Диалог').hitTestable());
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'Новый вопрос');
     await tester.tap(find.byType(ThemeToggleAction));

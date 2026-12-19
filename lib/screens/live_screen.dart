@@ -69,7 +69,7 @@ class _LiveScreenState extends State<LiveScreen>
 
   String get _savedKey {
     final passed = widget.apiKey?.trim() ?? '';
-    return passed.isNotEmpty ? passed : effectiveConfig().apiKey.trim();
+    return passed.isNotEmpty ? passed : chatConfig().apiKey.trim();
   }
 
   @override
@@ -481,7 +481,7 @@ class _LiveScreenState extends State<LiveScreen>
 
       // Активная модель из настроек (пресет либо глобальные настройки);
       // пустая строка означает модель по умолчанию провайдера.
-      final modelName = effectiveConfig().model.trim();
+      final modelName = chatConfig().model.trim();
       await _provider.connect(key, modelName: modelName);
       if (!mounted) {
         unawaited(_stopSession());

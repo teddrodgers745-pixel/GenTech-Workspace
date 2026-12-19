@@ -57,7 +57,6 @@ import 'history_drawer.dart';
 import 'live_screen.dart';
 import 'quick_access_sheet.dart';
 import 'settings_screen.dart';
-import '../features/workspace/workspace_links.dart';
 
 /// Подключение, восстановленное из снимка для повтора: адрес, ключ и
 /// модель именно того запроса, а не текущего выбора пользователя.
@@ -72,8 +71,6 @@ class _RetryConn {
     required this.model,
   });
 }
-
-enum _ChatAction { create, settings, appearance, profiles }
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key, this.initialDraft = ''});
@@ -127,7 +124,7 @@ class ChatScreenState extends State<ChatScreen> {
   final List<AttachmentDraft> _attachments = [];
 
   ModelConfig get _currentConfig {
-    final modelId = effectiveConfig().model.toLowerCase();
+    final modelId = store.model.modelId.toLowerCase();
     final caps = _activeModel.current;
     if (modelId.contains('live') ||
         modelId.contains('native-audio') ||
@@ -167,7 +164,7 @@ class ChatScreenState extends State<ChatScreen> {
       default:
         break;
     }
-    final rawId = effectiveConfig().model.trim();
+    final rawId = store.model.modelId;
     if (ActiveModelController.isHeuristicVideo(rawId)) {
       return ModelTypes.video;
     }
@@ -210,6 +207,7 @@ class ChatScreenState extends State<ChatScreen> {
     _overrideStore = UserParamOverrideStore();
     _activeModel = ActiveModelController(
       presetController: presets,
+      chatConnection: () => store.model.connectionId,
       overrides: _overrideStore,
       supportsNativeSearch: SearchCapabilityResolver.supportsNativeSearch,
     );
@@ -218,6 +216,8 @@ class ChatScreenState extends State<ChatScreen> {
     _lastPaletteId = settings.paletteId;
     settings.addListener(_onSettingsChanged);
     presets.addListener(_onConfigChanged);
+    providerCatalog.addListener(_onConfigChanged);
+    store.addListener(_onChatChanged);
     _onConfigChanged();
   }
 
@@ -233,9 +233,20 @@ class ChatScreenState extends State<ChatScreen> {
     _onConfigChanged();
   }
 
+  ChatModel? _resolvedSelection;
+  int _configRevision = 0;
+
+  void _onChatChanged() {
+    if (_resolvedSelection != store.model) _onConfigChanged();
+  }
+
   void _onConfigChanged() {
-    final modelId = effectiveConfig().model.trim();
-    if (_typeFor != modelId) {
+    final selection = store.model;
+    final modelId = selection.modelId;
+    _configRevision++;
+    if (_resolvedSelection != selection) {
+      _resolvedSelection = selection;
+      _modelType = '';
       // Смена модели: все выбранные медиа-параметры не должны переживать
       // смену модели. Панель ввода заново сообщит дефолты из каталога.
       // Пустая строка означает «пусть тело запроса возьмёт дефолт модели».
@@ -256,6 +267,7 @@ class ChatScreenState extends State<ChatScreen> {
   /// PresetStore: при переключении пресета подтягиваются параметры
   /// (aspectRatios, durations) именно модели выбранного пресета.
   Future<void> _syncActiveModel(String modelId) async {
+    final revision = _configRevision;
     final id = modelId.trim();
     var reasoning = _heuristicReasoning(id);
     if (!reasoning) {
@@ -266,6 +278,7 @@ class ChatScreenState extends State<ChatScreen> {
         // Пресеты недоступны — остаётся эвристика.
       }
     }
+    if (!mounted || revision != _configRevision) return;
     try {
       await _activeModel.syncModel(
         id,
@@ -293,13 +306,14 @@ class ChatScreenState extends State<ChatScreen> {
     final id = modelId.trim();
     if (!force && id == _typeFor) return;
     _typeFor = id;
+    final revision = _configRevision;
     String t;
     try {
       t = await ModelTypeOverrideStore.instance.effectiveType(id);
     } catch (_) {
       t = ModelTypes.text;
     }
-    if (!mounted || _typeFor != id) return;
+    if (!mounted || revision != _configRevision || _typeFor != id) return;
     setState(() => _modelType = t);
   }
 
@@ -307,6 +321,8 @@ class ChatScreenState extends State<ChatScreen> {
   void dispose() {
     settings.removeListener(_onSettingsChanged);
     presets.removeListener(_onConfigChanged);
+    providerCatalog.removeListener(_onConfigChanged);
+    store.removeListener(_onChatChanged);
     _activeModel.dispose();
     _uiTimer?.cancel();
     _chatService.cancel();
@@ -417,7 +433,7 @@ class ChatScreenState extends State<ChatScreen> {
   /// their draft so the user can inspect resolution, duration and price first.
   Future<void> sendTextFromWorkspace(String draft) async {
     if (!mounted || workspaceBusy || _input.text.trim() != draft) return;
-    final cfg = effectiveConfig();
+    final cfg = chatConfig();
     if (cfg.apiKey.trim().isEmpty || cfg.model.trim().isEmpty) {
       _snack('Подключите модель. Запрос сохранён в поле ввода.');
       return;
@@ -429,10 +445,10 @@ class ChatScreenState extends State<ChatScreen> {
       if (mounted) _snack('Не удалось определить тип модели. Запрос сохранён.');
       return;
     }
+    final active = chatConfig();
     if (!mounted || workspaceBusy || _input.text.trim() != draft ||
-        effectiveConfig().model != cfg.model ||
-        effectiveConfig().apiKey != cfg.apiKey ||
-        effectiveConfig().baseUrl != cfg.baseUrl) return;
+        active.model != cfg.model || active.apiKey != cfg.apiKey ||
+        active.baseUrl != cfg.baseUrl) return;
     if (type != ModelTypes.text) return;
     await _send();
   }
@@ -477,15 +493,13 @@ class ChatScreenState extends State<ChatScreen> {
   /// Шторка «Быстрый доступ»: список моделей из пресетов и общих настроек
   /// плюс секция «Тип модели» — ручной override типа активной модели.
   void _openQuickAccess() {
+    if (_preparing || _textStreaming) return;
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
       builder: (_) => QuickAccessSheet(
-        onTypeChanged: (_) {
-          final id = effectiveConfig().model.trim();
-          _resolveType(id, force: true);
-          _syncActiveModel(id);
-        },
+        forChat: true,
+        onTypeChanged: (_) => _onConfigChanged(),
       ),
     );
   }
@@ -596,12 +610,14 @@ class ChatScreenState extends State<ChatScreen> {
         _attachments.any((a) => a.status == AttachmentStatus.ready);
     if ((txt.isEmpty && !hasReady) || _streaming) return;
     if (_attachments.any((a) => a.isBusy)) return;
-    if (effectiveConfig().apiKey.isEmpty) {
-      _snack('Создайте и выберите профиль модели в настройках');
+    if (chatConfig().apiKey.isEmpty || store.model.modelId.isEmpty) {
+      _snack('Проверьте подключение или выберите модель в быстром доступе');
       return;
     }
 
-    final modelId = effectiveConfig().model.trim();
+    final existing = store.current;
+    if (existing != null) store.pinModel(existing);
+    final modelId = store.model.modelId;
     String genType;
     try {
       genType = await ModelTypeOverrideStore.instance.effectiveType(modelId);
@@ -689,45 +705,13 @@ class ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  /// Идентификатор активного подключения по той же логике, что
-  /// GenerationService._connectionIdFor; пишется в снимок запроса и
-  /// сравнивается при повторе.
-  String? _snapshotConnectionId() {
-    final cfg = effectiveConfig();
-    final url = cfg.baseUrl.trim().toLowerCase();
-    final key = cfg.apiKey.trim();
-    final pr = presets.active;
-    if (pr != null && pr.providerId == 'manual') return 'preset:${pr.id}';
-    if (url.contains('polza.ai')) return 'polza';
-    if (pr != null &&
-        pr.id != PresetStore.defaultPresetId &&
-        pr.baseUrl.trim().isNotEmpty &&
-        pr.apiKey.trim().isNotEmpty) {
-      return 'preset:${pr.id}';
-    }
-    if (url.isEmpty || key.isEmpty) {
-      if (polzaAuth.isAuthenticated &&
-          polzaAuth.accessToken.trim().isNotEmpty) {
-        return 'polza';
-      }
-      return null;
-    }
-    if (url.contains('routerai')) return 'routerai';
-    if (pr != null &&
-        pr.baseUrl.trim().isNotEmpty &&
-        pr.apiKey.trim().isNotEmpty) {
-      return 'preset:${pr.id}';
-    }
-    return 'global';
-  }
-
   /// Восстанавливает подключение из снимка. Возвращает null, если
   /// подключение сменилось и восстановить его нельзя (тогда повтор
   /// показывает понятную ошибку, а не молча уходит в текстовый чат).
   _RetryConn? _retryConnFor(GenerationSnapshot snap) {
-    final cfg = effectiveConfig();
+    final cfg = chatConfig();
     final snapId = snap.connectionId.trim();
-    final curId = _snapshotConnectionId();
+    final curId = store.model.connectionId;
     final model = snap.modelId.trim().isNotEmpty
         ? snap.modelId.trim()
         : cfg.model.trim();
@@ -777,7 +761,7 @@ class ChatScreenState extends State<ChatScreen> {
       return;
     }
     final chat = store.current ?? store.createChat();
-    final cfg = effectiveConfig();
+    final cfg = chatConfig();
     final modelId = cfg.model.trim();
     final ratio = _aspectRatio.trim();
     final params = <String, dynamic>{
@@ -791,7 +775,7 @@ class ChatScreenState extends State<ChatScreen> {
     final snap = GenerationSnapshot(
       route: ModelTypes.image,
       modelId: modelId,
-      connectionId: _snapshotConnectionId() ?? '',
+      connectionId: store.model.connectionId,
       connectionBaseUrl: cfg.baseUrl.trim(),
       prompt: txt,
       typeOverride: override,
@@ -844,7 +828,7 @@ class ChatScreenState extends State<ChatScreen> {
       return;
     }
     final chat = store.current ?? store.createChat();
-    final cfg = effectiveConfig();
+    final cfg = chatConfig();
     final modelId = cfg.model.trim();
     final ratio = _aspectRatio.trim();
     final params = <String, dynamic>{
@@ -859,7 +843,7 @@ class ChatScreenState extends State<ChatScreen> {
     final snap = GenerationSnapshot(
       route: ModelTypes.video,
       modelId: modelId,
-      connectionId: _snapshotConnectionId() ?? '',
+      connectionId: store.model.connectionId,
       connectionBaseUrl: cfg.baseUrl.trim(),
       prompt: txt,
       typeOverride: override,
@@ -1028,7 +1012,7 @@ class ChatScreenState extends State<ChatScreen> {
 
     // Старая история без снимка либо текстовый маршрут — как раньше.
     if (snap == null) {
-      if (effectiveConfig().apiKey.isEmpty) {
+      if (chatConfig().apiKey.isEmpty) {
         _snack('Создайте и выберите профиль модели в настройках');
         return;
       }
@@ -1045,7 +1029,7 @@ class ChatScreenState extends State<ChatScreen> {
       return;
     }
     if (route == ModelTypes.text) {
-      if (effectiveConfig().apiKey.isEmpty) {
+      if (chatConfig().apiKey.isEmpty) {
         _snack('Создайте и выберите профиль модели в настройках');
         return;
       }
@@ -1099,7 +1083,7 @@ class ChatScreenState extends State<ChatScreen> {
 
   Future<List<Tool>> _activeTools() async {
     try {
-      final pr = presets.active;
+      final pr = presetForModel(store.model);
       if (pr == null || pr.enabledToolIds.isEmpty) return const <Tool>[];
       final all = await storage.getTools();
       return [
@@ -1118,7 +1102,7 @@ class ChatScreenState extends State<ChatScreen> {
     store.touch(chat);
     _toEnd();
 
-    final cfg = effectiveConfig();
+    final cfg = chatConfig();
     final rawLvl = ReasoningMapper.fromId(settings.reasoningLevel);
     final lvl = _activeModel.current.reasoning ? rawLvl : ReasoningLevel.off;
     final String? reasoningEffort =
@@ -1252,7 +1236,7 @@ class ChatScreenState extends State<ChatScreen> {
       builder: (context, _) {
         final chat = store.current;
         final p = settings.palette;
-        final cfg = effectiveConfig();
+        final cfg = chatConfig();
         final activeModel = cfg.model
             .trim()
             .replaceFirst(RegExp(r'^models/', caseSensitive: false), '');
@@ -1287,24 +1271,24 @@ class ChatScreenState extends State<ChatScreen> {
             ),
             actions: [
               const ThemeToggleAction(),
-              PopupMenuButton<_ChatAction>(
-                tooltip: 'Меню чата',
-                onSelected: _chatAction,
-                itemBuilder: (_) => [
-                  PopupMenuItem(
-                    enabled: !workspaceBusy,
-                    value: _ChatAction.create,
-                    child: const Text('Новый чат'),
-                  ),
-                  const PopupMenuDivider(),
-                  const PopupMenuItem(value: _ChatAction.profiles, child: Text('Модели и пресеты')),
-                  const PopupMenuItem(value: _ChatAction.appearance, child: Text('Оформление')),
-                  const PopupMenuItem(key: Key('chat-settings'), value: _ChatAction.settings, child: Text('Настройки')),
-                ],
+              IconButton(
+                key: const Key('chat-settings'),
+                tooltip: 'Настройки',
+                icon: const Icon(Icons.settings_outlined),
+                onPressed: () {
+                  ttsService.stop();
+                  SettingsScreen.open(context);
+                },
               ),
             ],
           ),
-          drawer: HistoryDrawer(enabled: !workspaceBusy, onOpened: _opened),
+          drawer: HistoryDrawer(
+            enabled: !workspaceBusy,
+            onChat: (target) {
+              if (target != null && target == store.current) return;
+              openFromWorkspace(target, '');
+            },
+          ),
           body: SafeArea(
             child: Column(
               children: [
@@ -1319,7 +1303,7 @@ class ChatScreenState extends State<ChatScreen> {
                         ? ReasoningMapper.fromId(settings.reasoningLevel)
                         : ReasoningLevel.off;
                     return AdaptiveChatInputBar(
-                      key: ValueKey(caps.normalizedId + effType),
+                      key: ValueKey((store.model, caps.normalizedId, effType)),
                       config: _currentConfig,
                       capabilities: caps,
                       controller: _input,
@@ -1338,7 +1322,7 @@ class ChatScreenState extends State<ChatScreen> {
                       onStop: _stop,
                       onStartLive: () {
                         ttsService.stop();
-                        final key = effectiveConfig().apiKey.trim();
+                        final key = chatConfig().apiKey.trim();
                         Navigator.push(
                           ctx,
                           MaterialPageRoute(
@@ -1355,21 +1339,6 @@ class ChatScreenState extends State<ChatScreen> {
         );
       },
     );
-  }
-
-  void _chatAction(_ChatAction action) {
-    if (action == _ChatAction.create) {
-      if (workspaceBusy) return;
-      store.startNew();
-      _opened();
-      return;
-    }
-    ttsService.stop();
-    SettingsScreen.open(context, switch (action) {
-      _ChatAction.profiles => SettingsArea.profiles,
-      _ChatAction.appearance => SettingsArea.appearance,
-      _ => null,
-    });
   }
 
   Widget _messages(Chat? chat, Palette p) {
@@ -1472,7 +1441,7 @@ class ChatScreenState extends State<ChatScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Параметры и пресеты',
+                'Все подсказки',
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w600,
@@ -1542,7 +1511,7 @@ class ChatScreenState extends State<ChatScreen> {
             ListenableBuilder(
               listenable: polzaAuth,
               builder: (context, _) {
-                if (effectiveConfig().apiKey.trim().isNotEmpty ||
+                if (chatConfig().apiKey.trim().isNotEmpty ||
                     polzaAuth.isAuthenticated) {
                   return const SizedBox.shrink();
                 }
@@ -1591,7 +1560,7 @@ class ChatScreenState extends State<ChatScreen> {
                   ActionChip(
                     avatar: Icon(Icons.tune, size: 16, color: p.accent),
                     label: Text(
-                      'Параметры',
+                      'Ещё подсказки',
                       style: TextStyle(fontSize: 12, color: p.accent),
                     ),
                     backgroundColor: p.surface,

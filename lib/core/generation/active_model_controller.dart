@@ -35,14 +35,18 @@ class ActiveModelController extends ChangeNotifier {
   /// место создания контроллера); по умолчанию — статический резолвер.
   ActiveModelController({
     required PresetStore presetController,
+    this.chatConnection,
     UserParamOverrideStore? overrides,
     bool Function(String modelId)? supportsNativeSearch,
   })  : _presetController = presetController,
         _overrides = overrides ?? userParamOverrideStore,
         _supportsNativeSearch =
             supportsNativeSearch ?? SearchCapabilityResolver.supportsNativeSearch {
-    _presetController.addListener(_onPresetChanged);
-    providerCatalog.addListener(_onCatalogChanged);
+    // ChatScreen synchronizes its own selection on preset and catalog changes.
+    if (chatConnection == null) {
+      _presetController.addListener(_onPresetChanged);
+      providerCatalog.addListener(_onCatalogChanged);
+    }
     // Задача 4: прокидываем признак mandatory в ChatService, чтобы
     // _buildReasoningPayload не отправлял none/off для моделей, где
     // каталог объявил reasoning обязательным.
@@ -105,6 +109,7 @@ class ActiveModelController extends ChangeNotifier {
     return false;
   }
 
+  final String Function()? chatConnection;
   final PresetStore _presetController;
   final UserParamOverrideStore _overrides;
 
@@ -753,7 +758,7 @@ class ActiveModelController extends ChangeNotifier {
     String? cid;
     CatalogEntry? entry;
     try {
-      cid = _catalogConnectionId();
+      cid = chatConnection?.call() ?? _catalogConnectionId();
       if (cid != null && modelId.trim().isNotEmpty) {
         entry = await providerCatalog.lookup(cid, modelId);
       }
@@ -1276,6 +1281,7 @@ class ActiveModelController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _resolveToken++;
     _presetController.removeListener(_onPresetChanged);
     providerCatalog.removeListener(_onCatalogChanged);
     super.dispose();

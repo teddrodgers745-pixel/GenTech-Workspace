@@ -29,7 +29,11 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
   void _follow(int tab) {
     if (tab == _index) return;
-    _returnTabs.add(_index);
+    if (tab == 0) {
+      _returnTabs.clear();
+    } else {
+      _returnTabs.add(_index);
+    }
     _select(tab);
   }
 
@@ -77,15 +81,19 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   void _openChat(Chat? chat, {String draft = '', bool send = false}) {
     final existing = _chatKey.currentState;
     if (existing != null) {
+      if (chat != null && chat == store.current && draft.isEmpty) {
+        _follow(1);
+        return;
+      }
       if (!existing.openFromWorkspace(chat, draft)) {
-        _select(1);
+        _follow(1);
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
             content: Text('Дождитесь завершения текущего ответа.')));
         return;
       }
       _keys[1].currentState?.popUntil(
           (route) => route.settings.name == 'workspace-chat' || route.isFirst);
-      _select(1);
+      _follow(1);
       if (send) {
         _prompt.clear();
         _sendOnReady(draft);
@@ -97,7 +105,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     } else {
       store.open(chat);
     }
-    _select(1);
+    _follow(1);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _chatKey.currentState != null) return;
       _keys[1].currentState?.push(MaterialPageRoute<void>(
@@ -150,7 +158,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   }
 
   void _showTabRoot(int index) {
-    _select(index);
+    _follow(index);
     if (index == 1 && (_chatKey.currentState?.workspaceBusy ?? false)) return;
     _keys[index].currentState?.popUntil((r) => r.isFirst);
   }
@@ -173,10 +181,11 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   Widget build(BuildContext context) {
     final home = _index == 0 && !_homePageOpen;
     final palette = home ? palettes.first : settings.palette;
-    final theme = home ? _homeTheme : Theme.of(context);
+
     return WorkspaceLinks(
         returnToSource: _returnTabs.isEmpty ? null : () => _back(_index, null),
         openSettings: _settings,
+        openHome: () => _follow(0),
         openGallery: () => _follow(2),
         openMcp: () => _follow(3),
         child: PopScope<Object?>(
@@ -210,65 +219,6 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                   else
                     const SizedBox.shrink(),
               ]),
-              bottomNavigationBar: Theme(
-                  data: theme,
-                  child: NavigationBarTheme(
-                      data: theme.navigationBarTheme.copyWith(
-                        height: 68,
-                        backgroundColor: palette.bg,
-                        indicatorShape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          side: BorderSide(
-                              color: palette.accent.withValues(alpha: .3)),
-                        ),
-                        iconTheme: WidgetStateProperty.resolveWith(
-                            (states) => IconThemeData(
-                                  color: states.contains(WidgetState.selected)
-                                      ? palette.accent
-                                      : palette.muted,
-                                )),
-                        labelTextStyle: WidgetStateProperty.resolveWith(
-                            (states) => TextStyle(
-                                color: states.contains(WidgetState.selected)
-                                    ? palette.accent
-                                    : palette.muted,
-                                fontSize: 10,
-                                fontWeight:
-                                    states.contains(WidgetState.selected)
-                                        ? FontWeight.w700
-                                        : FontWeight.w500)),
-                      ),
-                      child: NavigationBar(
-                        selectedIndex: _index,
-                        onDestinationSelected: (i) {
-                          _returnTabs.clear();
-                          if (i == _index) {
-                            _showTabRoot(i);
-                            if (i == 4)
-                              _settingsKey.currentState?.showArea(null);
-                          } else {
-                            _select(i);
-                          }
-                        },
-                        destinations: const [
-                          NavigationDestination(
-                              icon: Icon(Icons.home_outlined),
-                              selectedIcon: Icon(Icons.home_rounded),
-                              label: 'Главная'),
-                          NavigationDestination(
-                              icon: Icon(Icons.chat_bubble_outline),
-                              label: 'Чаты'),
-                          NavigationDestination(
-                              icon: Icon(Icons.photo_library_outlined),
-                              label: 'Галерея'),
-                          NavigationDestination(
-                              icon: Icon(Icons.extension_outlined),
-                              label: 'MCP'),
-                          NavigationDestination(
-                              icon: Icon(Icons.settings_outlined),
-                              label: 'Настройки'),
-                        ],
-                      ))),
             )));
   }
 
@@ -276,11 +226,18 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       builder: (context) => Theme(
           data: _homeTheme,
           child: ConsoleHome(
+            drawer: Theme(
+              data: Theme.of(context),
+              child: HistoryDrawer(
+                enabled: !(_chatKey.currentState?.workspaceBusy ?? false),
+                onChat: (chat) => _openChat(chat),
+              ),
+            ),
             prompt: _prompt,
             onSubmit: _submitHome,
             onNewChat: () => _openChat(null),
             onModels: () => _openModels(context),
-            onGallery: () => _select(2),
+            onGallery: () => _follow(2),
             onTools: () => _openHomePage(const ToolsScreen()),
             onPresets: () => _openModels(context, showPresets: true),
             onHistory: () => _showTabRoot(1),
@@ -298,7 +255,16 @@ class _ChatHistoryScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-          title: const Text('Чаты'), actions: const [ThemeToggleAction()]),
+          leading: WorkspaceLinks.backButton(context),
+          title: const Text('Чаты'),
+          actions: [
+            const ThemeToggleAction(),
+            IconButton(
+              tooltip: 'Настройки',
+              icon: const Icon(Icons.settings_outlined),
+              onPressed: () => SettingsScreen.open(context),
+            ),
+          ]),
       floatingActionButton: FloatingActionButton(
         tooltip: 'Новый чат',
         onPressed: () => onChat(null),

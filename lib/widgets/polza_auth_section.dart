@@ -318,9 +318,7 @@ class _PolzaAuthSectionState extends State<PolzaAuthSection> {
     final limit = acc?.creditLimit;
     final used = acc?.usedCredits;
     final rpm = acc?.rateLimitRpm;
-    final isPolzaActive =
-        settings.baseUrl.trim() == PolzaAuthService.polzaBaseUrl &&
-            settings.apiKey.trim() == polzaAuth.accessToken.trim();
+    final isPolzaActive = defaultChatModel.connectionId == 'polza';
 
     final String balanceText;
     if (balance != null) {
@@ -419,9 +417,12 @@ class _PolzaAuthSectionState extends State<PolzaAuthSection> {
           children: [
             if (!isPolzaActive)
               FilledButton.tonalIcon(
-                onPressed: polzaAuth.applyToSettings,
+                onPressed: () async {
+                  await presets.clearActive();
+                  polzaAuth.applyToSettings();
+                },
                 icon: const Icon(Icons.check_circle_outline, size: 18),
-                label: const Text('Использовать в чате'),
+                label: const Text('Для новых чатов'),
               ),
             OutlinedButton.icon(
               onPressed: () => launchUrl(

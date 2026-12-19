@@ -21,7 +21,7 @@ void main() {
     await tester.pumpAndSettle();
     final prompt = find.byKey(const Key('workspace-prompt'));
     await tester.enterText(prompt, 'Мой черновик');
-    await tester.tap(find.widgetWithText(NavigationDestination, 'Чаты'));
+    await tester.tap(find.text('История'));
     await tester.pumpAndSettle();
     await tester.tap(find.text(chat.title));
     await tester.pumpAndSettle();
@@ -34,7 +34,19 @@ void main() {
     await tester.pump();
     expect(find.text('Составь краткий план '), findsOneWidget);
 
-    await tester.tap(find.widgetWithText(NavigationDestination, 'Главная'));
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Галерея'));
+    // Navigation must work even while the gallery index is loading.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.widgetWithText(AppBar, 'Галерея'), findsOneWidget);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text('Составь краткий план '), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Главная'));
     await tester.pumpAndSettle();
     expect(tester.widget<TextField>(prompt).controller!.text, 'Мой черновик');
   });

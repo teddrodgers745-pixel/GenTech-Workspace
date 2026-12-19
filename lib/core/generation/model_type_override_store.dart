@@ -13,7 +13,6 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../app_state.dart';
-import '../auth/polza_auth_service.dart';
 import '../catalog/provider_catalog_service.dart';
 import '../models/model_info.dart';
 import '../providers/heuristic_rules.dart';
@@ -87,37 +86,6 @@ class ModelTypeOverrideStore {
     }
   }
 
-  /// Идентификатор активного подключения, соответствующий существующей
-  /// логике ActiveModelController и GenerationService.
-  String? _connectionId() {
-    final pr = presets.active;
-    if (pr != null &&
-        pr.id != PresetStore.defaultPresetId &&
-        pr.baseUrl.trim().isNotEmpty &&
-        pr.apiKey.trim().isNotEmpty) {
-      return 'preset:${pr.id}';
-    }
-
-    final cfg = effectiveConfig();
-    final url = cfg.baseUrl.trim().toLowerCase();
-    final key = cfg.apiKey.trim();
-    if (url.isEmpty || key.isEmpty) {
-      if (polzaAuth.isAuthenticated &&
-          polzaAuth.accessToken.trim().isNotEmpty) {
-        return 'polza';
-      }
-      return null;
-    }
-    if (url.contains('polza.ai')) return 'polza';
-    if (url.contains('routerai')) return 'routerai';
-    if (pr != null &&
-        pr.baseUrl.trim().isNotEmpty &&
-        pr.apiKey.trim().isNotEmpty) {
-      return 'preset:${pr.id}';
-    }
-    return 'global';
-  }
-
   /// Эффективный тип модели: ручной override, затем запись подключения,
   /// затем прежние резервные источники.
   ///
@@ -131,8 +99,8 @@ class ModelTypeOverrideStore {
         (norm.isNotEmpty && norm != id ? await loadOverride(norm) : null);
     if (ov != null) return ov;
 
-    final connectionId = _connectionId();
-    if (connectionId != null) {
+    final connectionId = store.model.connectionId;
+    if (connectionId.isNotEmpty) {
       try {
         final entry = await providerCatalog.lookup(connectionId, id);
         if (entry.capabilitiesSource == CatalogSources.connection) {

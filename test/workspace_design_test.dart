@@ -33,11 +33,10 @@ void main() {
     ));
     await tester.pumpAndSettle();
     expect(find.text('GenTech'), findsOneWidget);
-    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byType(NavigationBar), findsNothing);
     final prompt = find.byKey(const Key('workspace-prompt'));
     expect(prompt, findsOneWidget);
-    expect(tester.getBottomLeft(prompt).dy,
-        lessThanOrEqualTo(tester.getTopLeft(find.byType(NavigationBar)).dy));
+    expect(tester.getBottomLeft(prompt).dy, lessThanOrEqualTo(800));
     expect(tester.getTopLeft(prompt).dy,
         greaterThan(tester.getBottomLeft(find.text('Спросить AI')).dy));
     final send = find.widgetWithIcon(IconButton, Icons.arrow_upward_rounded);
@@ -46,7 +45,7 @@ void main() {
     await tester.pump();
     expect(tester.widget<IconButton>(send).onPressed, isNotNull);
     expect(tester.takeException(), isNull);
-    await tester.tap(find.text('Чаты'));
+    await tester.tap(find.text('История'));
     await tester.pumpAndSettle();
     expect(find.text('Пока нет диалогов'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -61,7 +60,7 @@ void main() {
       home: const WorkspaceScreen(),
     ));
     await tester.pumpAndSettle();
-    expect(find.byType(NavigationDestination), findsNWidgets(5));
+    expect(find.byType(NavigationDestination), findsNothing);
     expect(find.text('Workspace'), findsOneWidget);
     final field = find.byKey(const Key('workspace-prompt'));
     await tester.enterText(field, 'Космос');
@@ -75,8 +74,6 @@ void main() {
     expect(controller.text, startsWith('Подготовь документ'));
     expect(controller.text, isNot(contains('Исследуй')));
     expect(controller.text, endsWith('Космос'));
-    expect(
-        tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
-        0);
+    expect(find.text('GenTech'), findsOneWidget);
   });
 }

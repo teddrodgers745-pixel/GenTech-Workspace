@@ -33,37 +33,33 @@ void main() {
     await t.pumpAndSettle();
   }
 
-  Future<void> tab(WidgetTester t, String label) =>
-      tap(t, find.widgetWithText(NavigationDestination, label));
-
   Future<void> back(WidgetTester t) async {
     expect(await t.binding.handlePopRoute(), isTrue);
     await t.pump();
     await t.pumpAndSettle();
   }
 
-  testWidgets('Chat, settings and MCP share tabs and preserve both drafts',
+  testWidgets('Back from settings and MCP restores the chat and both drafts',
       (t) async {
     await start(t);
-    await tab(t, 'Настройки');
+    await tap(t, find.byTooltip('Открыть настройки'));
     await tap(t, find.text('Подключения'));
     await t.enterText(find.byType(TextField).first, 'https://example.com/v1');
-    await tab(t, 'Чаты');
+    await back(t);
+    await back(t);
+    await tap(t, find.text('История'));
     await tap(t, find.text('План'));
     await t.enterText(find.byType(TextField), 'Текст вопроса');
-    await tap(t, find.byTooltip('Меню чата'));
     await tap(t, find.byKey(const Key('chat-settings')));
     expect(find.byType(SettingsScreen, skipOffstage: false), findsOneWidget);
-    expect(
-        t.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex, 4);
+    expect(find.byType(SettingsScreen), findsOneWidget);
     await tap(t, find.text('Подключения'));
     expect(find.text('https://example.com/v1'), findsOneWidget);
     await back(t);
     await tap(t, find.text('Поиск и инструменты'));
     await tap(t, find.text('Коннекторы'));
     expect(find.byType(McpScreen, skipOffstage: false), findsOneWidget);
-    expect(
-        t.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex, 3);
+    expect(find.byType(McpScreen), findsOneWidget);
     await back(t);
     expect(find.text('Коннекторы'), findsOneWidget);
     await back(t);
@@ -76,7 +72,7 @@ void main() {
       'Model picker opens the shared connections form and returns to chat',
       (t) async {
     await start(t);
-    await tab(t, 'Чаты');
+    await tap(t, find.text('История'));
     await tap(t, find.text('План'));
     await tap(t, find.text('Выбрать модель'));
     await tap(t, find.text('Подключения'));
@@ -91,7 +87,7 @@ void main() {
   testWidgets('History filters, saves a rename and confirms deletion',
       (t) async {
     await start(t);
-    await tab(t, 'Чаты');
+    await tap(t, find.text('История'));
     await t.enterText(find.byType(TextField), 'xyz');
     await t.pumpAndSettle();
     expect(find.text('Диалоги не найдены'), findsOneWidget);

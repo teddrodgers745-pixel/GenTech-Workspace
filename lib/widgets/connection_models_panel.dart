@@ -138,8 +138,8 @@ class _ConnectionModelsPanelState extends State<ConnectionModelsPanel> {
     final base = _base;
     final key = _key;
     if (base.isEmpty || key.isEmpty) return;
-    // Leave the manual profile intact when an OAuth model is selected.
-    if (presets.active?.providerId == 'manual') {
+    // Leave saved profiles intact when an OAuth model is selected.
+    if (presets.active != null && presets.active?.id != PresetStore.defaultPresetId) {
       await presets.clearActive();
       if (!mounted) return;
     }
@@ -154,11 +154,12 @@ class _ConnectionModelsPanelState extends State<ConnectionModelsPanel> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: settings,
+      listenable: Listenable.merge([settings, presets]),
       builder: (context, _) {
         final p = settings.palette;
-        final current = presets.active?.providerId == 'manual'
-            ? '' : settings.model.trim();
+        final selection = defaultChatModel;
+        final current = selection.connectionId == widget.connectionId
+            ? selection.modelId : '';
         final dropdownValue = _models.contains(current) ? current : null;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,

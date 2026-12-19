@@ -49,153 +49,67 @@ class EffectiveConfig {
   });
 }
 
-/// Активный пресет имеет приоритет; если он не выбран — работают прежние
-/// настройки (совместимость со старыми данными). Если адрес или ключ пусты,
-/// но пользователь авторизован в Polza AI, автоматически подставляются
-/// OAuth-токен и Base URL Polza — переключение пресетов больше не роняет
-/// запросы с ошибкой ключа.
-EffectiveConfig effectiveConfig() {
-  final polzaKey =
-      polzaAuth.isAuthenticated ? polzaAuth.accessToken.trim() : '';
-  final polzaUrl = PolzaAuthService.polzaBaseUrl;
+/// The home screen and settings choose the default for future chats.
+ChatModel modelForPreset(Preset? preset) {
+  final custom = preset != null && preset.id != PresetStore.defaultPresetId;
+  final model = (preset?.model ?? settings.model).trim();
+  final host = Uri.tryParse(custom ? preset.baseUrl : settings.baseUrl)?.host;
+  final manual = custom && preset.providerId == 'manual';
+  final filled = custom && preset.baseUrl.trim().isNotEmpty &&
+      preset.apiKey.trim().isNotEmpty;
+  final String source;
+  if (manual) {
+    source = 'preset:${preset.id}';
+  } else if (host == 'routerai.ru' && routerAiAuth.isAuthenticated) {
+    source = 'routerai';
+  } else if (custom && host == 'routerai.ru') {
+    // Never mix a RouterAI endpoint with a Polza credential.
+    source = 'preset:${preset.id}';
+  } else if (polzaAuth.isAuthenticated) {
+    source = 'polza';
+  } else if (routerAiAuth.isAuthenticated) {
+    source = 'routerai';
+  } else if (filled) {
+    source = 'preset:${preset.id}';
+  } else {
+    source = 'global';
+  }
+  return (modelId: model, presetId: custom ? preset.id : '', connectionId: source);
+}
 
-  final pr = presets.active;
-  // Explicit manual profile must not inherit OAuth credentials or endpoint.
-  if (pr != null && pr.providerId == 'manual') {
-    return EffectiveConfig(
-      baseUrl: pr.baseUrl.trim(), apiKey: pr.apiKey.trim(),
-      model: pr.model.trim(), systemPrompt: pr.systemPrompt,
-      stream: pr.stream, temperature: pr.temperature,
-    );
-  }
+ChatModel get defaultChatModel => modelForPreset(presets.active);
 
-  // Фикс 401 (часть 2): при активной сессии Polza AI живой OAuth-токен
-  // (polzaAuth.accessToken) имеет приоритет над settings.apiKey и ключом
-  // пресета — иначе запросы уходили с устаревшим ключом из настроек либо
-  // пресета и падали с «Неверный API-ключ (401)», хотя
-  // polzaAuth.isAuthenticated был true. Исключение — явный пресет
-  // ДРУГОГО провайдера: baseUrl содержит 'routerai.ru' и не содержит
-  // 'polza.ai' — такой пресет используется целиком (pr.baseUrl + pr.apiKey).
-  if (polzaAuth.isAuthenticated) {
-    final presetUrl = pr?.baseUrl.trim() ?? '';
-    final isUserPreset = pr != null && pr.id != PresetStore.defaultPresetId;
-    final otherProvider = isUserPreset &&
-        presetUrl.contains('routerai.ru') &&
-        !presetUrl.contains('polza.ai');
-    if (otherProvider) {
-      final presetKey = pr.apiKey.trim();
-      final key = presetKey.isNotEmpty
-          ? presetKey
-          : (settings.apiKey.trim().isNotEmpty
-              ? settings.apiKey.trim()
-              : polzaKey);
-      return EffectiveConfig(
-        baseUrl: presetUrl,
-        apiKey: key,
-        model: pr.model.trim(),
-        systemPrompt: pr.systemPrompt,
-        stream: pr.stream,
-        temperature: pr.temperature,
-      );
-    }
-    // Пользователь залогинен в Polza AI и пресет не указывает явно на
-    // RouterAI: подключение целиком из Polza-сессии (токен + Base URL),
-    // модель и поведение — из активного пресета, как раньше.
-    // Фикс 401 (финал): polzaAuth.accessToken здесь имеет НАИВЫСШИЙ
-    // приоритет — никакие старые settings.apiKey или pr.apiKey не могут
-    // его перебить (исключение — только явный RouterAI-пресет выше).
-    assert(() {
-      debugPrint(
-        '[auth] effectiveConfig: Polza OAuth активна, '
-        'ключ: ${polzaKey.length >= 8 ? polzaKey.substring(0, 8) : polzaKey}',
-      );
-      return true;
-    }());
-    return EffectiveConfig(
-      baseUrl: polzaUrl,
-      apiKey: polzaKey,
-      model: (pr?.model ?? settings.model).trim(),
-      systemPrompt:
-          isUserPreset ? pr.systemPrompt : settings.systemPrompt,
-      stream: pr?.stream ?? true,
-      temperature: isUserPreset ? pr.temperature : null,
-    );
-  }
-  if (routerAiAuth.isAuthenticated) {
-    // Приоритет 2: активна OAuth-сессия RouterAI (Polza не авторизован) —
-    // подключение целиком из RouterAI-сессии (ключ sk-... + Base URL
-    // routerai.ru/api/v1), модель и поведение — из активного пресета
-    // либо настроек, как в Polza-ветке.
-    final routerKey = routerAiAuth.accessToken.trim();
-    final routerUrl = RouterAiAuthService.routeraiBaseUrl;
-    final isUserPreset = pr != null && pr.id != PresetStore.defaultPresetId;
-    assert(() {
-      debugPrint(
-        '[auth] effectiveConfig: RouterAI OAuth активна, '
-        'ключ: ${routerKey.length >= 8 ? routerKey.substring(0, 8) : routerKey}',
-      );
-      return true;
-    }());
-    return EffectiveConfig(
-      baseUrl: routerUrl,
-      apiKey: routerKey,
-      model: (pr?.model ?? settings.model).trim(),
-      systemPrompt:
-          isUserPreset ? pr.systemPrompt : settings.systemPrompt,
-      stream: pr?.stream ?? true,
-      temperature: isUserPreset ? pr.temperature : null,
-    );
-  }
-  if (pr != null && pr.id != PresetStore.defaultPresetId) {
-    // Фикс 401: адрес и ключ берутся ИЗ ОДНОГО источника — та же логика
-    // выбора подключения, что в ActiveModelController._catalogConnectionId.
-    // Пресет используется целиком, только если он заполнен ПОЛНОСТЬЮ
-    // (baseUrl и apiKey); иначе подключение целиком из глобальных настроек
-    // (с прежним фоллбэком на Polza-сессию). Прежнее по-полевое смешивание
-    // (адрес пресета + ключ из настроек/Polza) отправляло запрос на адрес
-    // пресета с чужим или устаревшим ключом -> «Неверный API-ключ (401)»,
-    // хотя авторизация Polza была активна.
-    final presetFilled =
-        pr.baseUrl.trim().isNotEmpty && pr.apiKey.trim().isNotEmpty;
-    final url = presetFilled
-        ? pr.baseUrl.trim()
-        : (settings.baseUrl.trim().isNotEmpty
-            ? settings.baseUrl.trim()
-            : (polzaKey.isNotEmpty ? polzaUrl : ''));
-    final key = presetFilled
-        ? pr.apiKey.trim()
-        : (settings.apiKey.trim().isNotEmpty
-            ? settings.apiKey.trim()
-            : polzaKey);
-    return EffectiveConfig(
-      baseUrl: url,
-      apiKey: key,
-      model: pr.model.trim(),
-      systemPrompt: pr.systemPrompt,
-      stream: pr.stream,
-      temperature: pr.temperature,
-    );
-  }
-  // Системный дефолтный пресет отражает глобальные настройки: адрес, ключ
-  // и системный промпт читаются из настроек «живьём», модель — из пресета
-  // (PresetStore — единственный источник истины для модели).
-  final url = settings.baseUrl.trim().isNotEmpty
-      ? settings.baseUrl.trim()
-      : (polzaKey.isNotEmpty ? polzaUrl : '');
-  final key = settings.apiKey.trim().isNotEmpty
-      ? settings.apiKey.trim()
-      : polzaKey;
+Preset? presetForModel(ChatModel model) => presets.byId(
+    model.presetId.isEmpty ? PresetStore.defaultPresetId : model.presetId);
+
+/// Resolve the saved references at request time, including renewed OAuth keys.
+/// A deleted profile must not send its chat to another active profile.
+EffectiveConfig configForModel(ChatModel model) {
+  final preset = presetForModel(model);
+  final custom = model.presetId.isNotEmpty;
+  final missing = custom && preset == null;
+  final (url, key) = switch (model.connectionId) {
+    'polza' => (PolzaAuthService.polzaBaseUrl,
+        polzaAuth.isAuthenticated ? polzaAuth.accessToken : ''),
+    'routerai' => (RouterAiAuthService.routeraiBaseUrl,
+        routerAiAuth.isAuthenticated ? routerAiAuth.accessToken : ''),
+    'global' => (settings.baseUrl, settings.apiKey),
+    final id when custom && id == 'preset:${model.presetId}' =>
+        (preset?.baseUrl ?? '', preset?.apiKey ?? ''),
+    _ => ('', ''),
+  };
   return EffectiveConfig(
-    baseUrl: url,
-    apiKey: key,
-    model: (pr?.model ?? settings.model).trim(),
-    systemPrompt: settings.systemPrompt,
-    // Тумблер «Поток (Stream)» активного (в т.ч. дефолтного) пресета
-    // управляет стримингом; без пресета — прежнее поведение (stream: true).
-    stream: pr?.stream ?? true,
-    temperature: null,
+    baseUrl: url.trim(),
+    apiKey: missing ? '' : key.trim(),
+    model: model.modelId,
+    systemPrompt: custom ? (preset?.systemPrompt ?? '') : settings.systemPrompt,
+    stream: preset?.stream ?? true,
+    temperature: custom ? preset?.temperature : null,
   );
 }
+
+EffectiveConfig effectiveConfig() => configForModel(defaultChatModel);
+EffectiveConfig chatConfig() => configForModel(store.model);
 
 class PresetStore extends ChangeNotifier {
   /// Идентификатор системного дефолтного пресета: создаётся автоматически
@@ -287,9 +201,8 @@ class PresetStore extends ChangeNotifier {
   }
 
   /// Обновляет модель активного пресета и сохраняет его в
-  /// защищённом хранилище. Пресет — единственный источник истины для модели;
-  /// вызывается из ActiveModelController.setModel и из быстрых смен
-  /// модели в интерфейсе.
+  /// защищённом хранилище. Пресет определяет модель новых чатов,
+  /// сохранённые диалоги сохраняют собственный выбор.
   ///
   /// Если активного пресета нет, создаётся «Системный дефолтный пресет»
   /// ([defaultPresetId]) — его нельзя удалить, он отражает глобальные
@@ -301,19 +214,20 @@ class PresetStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Обновляет тумблер «Поток (Stream)» активного пресета и сохраняет
-  /// его в защищённом хранилище. Если активного пресета нет, создаётся
-  /// системный дефолтный — как у updateActivePresetModel.
-  Future<void> updateActivePresetStream(bool value) async {
-    final pr = active ?? _ensureDefaultPreset();
-    pr.stream = value;
+  /// Keep the global choice intact when an older chat uses another profile.
+  Future<void> updateStreamFor(ChatModel model, bool value) async {
+    final preset = model.presetId.isEmpty
+        ? _ensureDefaultPreset(activate: false)
+        : byId(model.presetId);
+    if (preset == null) return;
+    preset.stream = value;
     await _persist();
     notifyListeners();
   }
 
   /// Создаёт (при отсутствии) системный дефолтный пресет и делает его
   /// активным. Адрес, ключ и промпт берутся из текущих настроек.
-  Preset _ensureDefaultPreset() {
+  Preset _ensureDefaultPreset({bool activate = true}) {
     var pr = byId(defaultPresetId);
     if (pr == null) {
       pr = Preset(
@@ -327,7 +241,7 @@ class PresetStore extends ChangeNotifier {
       );
       _items.add(pr);
     }
-    if (_activeId != defaultPresetId) {
+    if (activate && _activeId != defaultPresetId) {
       _activeId = defaultPresetId;
       storage.setString('activePresetId', defaultPresetId);
     }
@@ -637,7 +551,7 @@ class AppSettings extends ChangeNotifier {
   void setReasoningLevel(String v) {
     final trimmed = v.trim();
     if (trimmed.isEmpty) return;
-    final model = currentModelId;
+    final model = store.model.modelId;
     if (model.isNotEmpty) {
       reasoningByModel[model] = trimmed;
     }
@@ -680,12 +594,49 @@ class AppSettings extends ChangeNotifier {
 class ChatStore extends ChangeNotifier {
   final List<Chat> chats = [];
   Chat? current;
+  ChatModel? _draftModel;
+
+  ChatModel get model => current?.selectedModel ?? _draftModel ?? defaultChatModel;
+
+  /// A choice made in a chat never updates the global preset.
+  Future<void> selectModel(ChatModel selection) async {
+    if (selection.modelId.isEmpty) return;
+    final chat = current;
+    if (chat == null) {
+      _draftModel = selection;
+    } else {
+      chat.selectedModel = selection;
+    }
+    notifyListeners();
+    if (chat != null) await save();
+  }
+
+  /// Legacy media requests carry a model and a connection reference.
+  /// Legacy text messages had no model metadata.
+  void pinModel(Chat chat) {
+    if (chat.selectedModel != null) return;
+    final lastUser = chat.messages.reversed.where((m) => m.role == 'user').firstOrNull;
+    final snap = lastUser?.generationSnapshot;
+    if (snap != null && snap.modelId.trim().isNotEmpty &&
+        snap.connectionId.isNotEmpty) {
+      final id = snap.connectionId;
+      chat.selectedModel = (
+        modelId: snap.modelId.trim(),
+        presetId: id.startsWith('preset:') ? id.substring(7) : '',
+        connectionId: id,
+      );
+    } else {
+      final selection = defaultChatModel;
+      if (selection.modelId.isNotEmpty) chat.selectedModel = selection;
+    }
+  }
 
   ChatHistory? _history;
   bool get recovering => _history?.recovering ?? false;
 
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();
+    _draftModel = null;
     final snapshot = ChatHistory.read(p);
     _history = snapshot.history;
     chats
@@ -705,7 +656,10 @@ class ChatStore extends ChangeNotifier {
   }
 
   Chat createChat() {
-    final c = Chat(id: newId());
+    final selection = _draftModel ?? defaultChatModel;
+    _draftModel = null;
+    final c = Chat(id: newId(),
+        selectedModel: selection.modelId.isEmpty ? null : selection);
     chats.insert(0, c);
     current = c;
     notifyListeners();
@@ -713,12 +667,15 @@ class ChatStore extends ChangeNotifier {
   }
 
   void open(Chat c) {
+    _draftModel = null;
+    pinModel(c);
     current = c;
     notifyListeners();
     save();
   }
 
   void startNew() {
+    _draftModel = null;
     current = null;
     notifyListeners();
     save();

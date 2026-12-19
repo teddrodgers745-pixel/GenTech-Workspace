@@ -12,11 +12,9 @@ class HistoryDrawer extends StatelessWidget {
   /// Ограничение только для текстового потока и подготовки запроса.
   final bool enabled;
 
-  /// Вызывается после открытия или создания чата (прокрутка вниз и т.п.).
-  final VoidCallback onOpened;
+  final ValueChanged<Chat?> onChat;
 
-  const HistoryDrawer(
-      {super.key, required this.enabled, required this.onOpened});
+  const HistoryDrawer({super.key, required this.enabled, required this.onChat});
 
   @override
   Widget build(BuildContext context) {
@@ -26,42 +24,35 @@ class HistoryDrawer extends StatelessWidget {
           listenable: Listenable.merge(<Listenable>[store, settings]),
           builder: (context, _) {
             final p = settings.palette;
+            final links = WorkspaceLinks.maybeOf(context);
             return Column(
               children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      'Чаты',
-                      style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w700,
-                        color: p.text,
-                      ),
-                    ),
+                if (links != null)
+                  ListTile(
+                    dense: true,
+                    leading: Icon(Icons.home_outlined, color: p.accent),
+                    title: const Text('Главная'),
+                    onTap: () {
+                      Navigator.pop(context);
+                      links.openHome();
+                    },
                   ),
-                ),
                 ListTile(
+                  dense: true,
                   leading: Icon(Icons.add_comment_outlined, color: p.accent),
                   title: const Text('Новый чат'),
                   enabled: enabled,
                   onTap: () {
-                    store.startNew();
                     Navigator.pop(context);
-                    onOpened();
+                    onChat(null);
                   },
                 ),
                 ListTile(
+                  dense: true,
                   leading: Icon(Icons.photo_library_outlined, color: p.accent),
                   title: const Text('Галерея'),
-                  subtitle: Text(
-                    'Сгенерированные изображения и видео',
-                    style: TextStyle(color: p.muted, fontSize: 12),
-                  ),
                   onTap: () {
                     final nav = Navigator.of(context);
-                    final links = WorkspaceLinks.maybeOf(context);
                     nav.pop();
                     if (links != null) {
                       links.openGallery();
@@ -74,15 +65,33 @@ class HistoryDrawer extends StatelessWidget {
                     );
                   },
                 ),
+                if (links != null)
+                  ListTile(
+                    dense: true,
+                    leading: Icon(Icons.extension_outlined, color: p.accent),
+                    title: const Text('MCP'),
+                    onTap: () {
+                      Navigator.pop(context);
+                      links.openMcp();
+                    },
+                  ),
                 const Divider(height: 1),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(14, 14, 14, 4),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text('Чаты',
+                        style: TextStyle(
+                            fontSize: 18, fontWeight: FontWeight.w700)),
+                  ),
+                ),
                 Expanded(
                     child: ChatHistoryList(
                   enabled: enabled,
                   compact: true,
                   onOpen: (chat) {
-                    store.open(chat);
                     Navigator.pop(context);
-                    onOpened();
+                    onChat(chat);
                   },
                 )),
               ],
@@ -210,14 +219,19 @@ class _ChatHistoryListState extends State<ChatHistoryList> {
                         itemBuilder: (context, index) {
                           final chat = chats[index];
                           final price = chat.hasPrice
-                              ? '≈ ${CurrencyFormat.format(chat.totalCost, settings.currency)}' : '—';
+                              ? '≈ ${CurrencyFormat.format(chat.totalCost, settings.currency)}'
+                              : '—';
                           final tokens = chat.totalTokens;
-                          final details = [
+                          final dateAndPrice = [
                             _fmt(chat.updatedAt),
                             if (settings.showCost) price,
+                          ].join(' · ');
+                          final usage = [
                             '${chat.messageCount} сообщ.',
                             '${tokens == 0 ? '—' : tokens} ток.',
                           ].join(' · ');
+                          final details = [dateAndPrice, usage]
+                              .join(widget.compact ? '\n' : ' · ');
                           return Dismissible(
                             key: ValueKey(chat.id),
                             direction: widget.enabled
@@ -242,8 +256,7 @@ class _ChatHistoryListState extends State<ChatHistoryList> {
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
                                         fontWeight: FontWeight.w600)),
-                                subtitle: Text(
-                                    details,
+                                subtitle: Text(details,
                                     style: TextStyle(
                                         color: p.muted, fontSize: 12)),
                                 onTap: widget.enabled

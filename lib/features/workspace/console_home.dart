@@ -11,6 +11,7 @@ class ConsoleHome extends StatelessWidget {
   const ConsoleHome(
       {super.key,
       required this.prompt,
+      this.drawer,
       required this.onSubmit,
       required this.onNewChat,
       required this.onModels,
@@ -21,6 +22,7 @@ class ConsoleHome extends StatelessWidget {
       required this.onSettings,
       required this.onChat});
   final TextEditingController prompt;
+  final Widget? drawer;
   final VoidCallback onSubmit,
       onNewChat,
       onModels,
@@ -37,13 +39,14 @@ class ConsoleHome extends StatelessWidget {
       builder: (context, _) {
         final p = palettes.first;
         return Scaffold(
+          drawer: drawer,
           appBar: AppBar(
               toolbarHeight: 68,
               titleTextStyle: Theme.of(context)
                   .textTheme
                   .titleLarge
                   ?.copyWith(color: p.text),
-              titleSpacing: 16,
+              titleSpacing: 0,
               title: Row(children: [
                 SizedBox(
                     width: 34,
@@ -77,7 +80,7 @@ class ConsoleHome extends StatelessWidget {
               ]),
           body: SafeArea(
               top: false,
-              bottom: false,
+              bottom: true,
               child: Column(children: [
                 Expanded(
                     child: ListView(

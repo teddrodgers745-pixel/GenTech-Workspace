@@ -26,7 +26,7 @@ class LiveVoiceInput extends StatelessWidget {
       return;
     }
     ttsService.stop();
-    final key = effectiveConfig().apiKey.trim();
+    final key = chatConfig().apiKey.trim();
     Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => LiveScreen(apiKey: key)),
     );

@@ -17,6 +17,7 @@ class WorkspaceLinks extends InheritedWidget {
   const WorkspaceLinks({
     super.key,
     required this.openSettings,
+    required this.openHome,
     required this.openGallery,
     required this.openMcp,
     required this.returnToSource,
@@ -24,6 +25,7 @@ class WorkspaceLinks extends InheritedWidget {
   });
 
   final void Function(SettingsArea?) openSettings;
+  final VoidCallback openHome;
   final VoidCallback openGallery;
   final VoidCallback openMcp;
   final VoidCallback? returnToSource;

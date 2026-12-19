@@ -412,14 +412,27 @@ class _AdaptiveChatInputBarState extends State<AdaptiveChatInputBar> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  ParameterToggle(
-                    icon: isVideo
-                        ? Icons.videocam_outlined
-                        : Icons.image_outlined,
-                    summary: summary,
-                    expanded: _expanded,
-                    onTap: () => setState(() => _expanded = !_expanded),
-                  ),
+                  Row(children: [
+                    Flexible(
+                      child: ParameterToggle(
+                        icon: isVideo
+                            ? Icons.videocam_outlined
+                            : Icons.image_outlined,
+                        summary: summary,
+                        expanded: _expanded,
+                        onTap: () => setState(() => _expanded = !_expanded),
+                      ),
+                    ),
+                    if (_expanded &&
+                        widget.capabilities.normalizedId.isNotEmpty)
+                      IconButton(
+                        tooltip: 'Задать параметры вручную',
+                        onPressed:
+                            widget.streaming ? null : _openManualParamsDialog,
+                        icon:
+                            Icon(Icons.tune_rounded, size: 20, color: p.accent),
+                      ),
+                  ]),
                   if (_expanded)
                     ConstrainedBox(
                         constraints: BoxConstraints(
@@ -549,27 +562,11 @@ class _AdaptiveChatInputBarState extends State<AdaptiveChatInputBar> {
                   ),
                   Row(
                     children: [
-                      TextButton.icon(
-                        style: TextButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                        ),
-                        onPressed:
-                            widget.streaming ? null : _openManualParamsDialog,
-                        icon: Icon(
-                          Icons.tune_rounded,
-                          size: 16,
-                          color: p.muted,
-                        ),
-                        label: Text(
-                          'Параметры',
-                          style: TextStyle(fontSize: 12.5, color: p.muted),
-                        ),
-                      ),
                       Expanded(
                           child: price == null
                               ? const SizedBox.shrink()
                               : FittedBox(
+                                  alignment: Alignment.centerLeft,
                                   fit: BoxFit.scaleDown,
                                   child: Text(
                                       '≈ ${CurrencyFormat.format(price, settings.currency)}',

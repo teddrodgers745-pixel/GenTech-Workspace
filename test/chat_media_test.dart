@@ -282,7 +282,7 @@ void main() {
     expect(mediaJobs.busy(chat), isFalse);
   });
 
-  testWidgets('Text and image parameters collapse without clearing a draft',
+  testWidgets('Text stays visible, image controls collapse without losing a draft',
       (t) async {
     await t.binding.setSurfaceSize(const Size(320, 600));
     addTearDown(() => t.binding.setSurfaceSize(null));
@@ -308,10 +308,24 @@ void main() {
             ),
           )));
       final chip = find.text(image ? '16:9' : 'Авто');
+      expect(find.text('Параметры'), findsNothing);
+      expect(find.byTooltip('Задать параметры вручную'), findsNothing);
+      if (!image) {
+        expect(chip, findsOneWidget);
+        expect(find.text('Поиск'), findsOneWidget);
+        expect(find.byType(ParameterToggle), findsNothing);
+        expect(draft.text, 'Черновик');
+        continue;
+      }
       expect(chip, findsNothing);
       await t.tap(find.byType(ParameterToggle));
       await t.pumpAndSettle();
       expect(chip, findsOneWidget);
+      await t.tap(find.byTooltip('Задать параметры вручную'));
+      await t.pumpAndSettle();
+      expect(find.text('Сохранить'), findsOneWidget);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
       await t.tap(find.byType(ParameterToggle));
       await t.pumpAndSettle();
       expect(chip, findsNothing);

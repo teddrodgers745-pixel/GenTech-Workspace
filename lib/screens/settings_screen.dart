@@ -313,7 +313,7 @@ class SettingsScreenState extends State<SettingsScreen> {
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontWeight: FontWeight.w600)),
             subtitle:
-                Text(model.isEmpty ? 'Выберите провайдера' : 'Текущая модель'),
+                Text(model.isEmpty ? 'Выберите провайдера' : 'Модель для новых чатов'),
             trailing: const Icon(Icons.arrow_forward_rounded),
             onTap: () => showArea(model.isEmpty
                 ? SettingsArea.connections
@@ -361,8 +361,8 @@ class SettingsScreenState extends State<SettingsScreen> {
             )),
             const SizedBox(height: 16),
             Text(
-              'Нажмите на пресет, чтобы сделать его активным — он будет '
-              'использоваться для всех запросов в чате.',
+              'Выберите пресет для новых чатов. Чтобы сменить модель в открытом '
+              'чате, нажмите на её название вверху.',
               style: TextStyle(color: p.muted, fontSize: 13),
             ),
             ListenableBuilder(

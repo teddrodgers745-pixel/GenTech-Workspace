@@ -16,7 +16,9 @@ class QuickAccessSheet extends StatefulWidget {
   /// тип активной модели, не дожидаясь следующей пересборки.
   final void Function(String modelId)? onTypeChanged;
 
-  const QuickAccessSheet({super.key, this.onTypeChanged});
+  final bool forChat;
+
+  const QuickAccessSheet({super.key, this.onTypeChanged, this.forChat = false});
 
   @override
   State<QuickAccessSheet> createState() => _QuickAccessSheetState();
@@ -25,6 +27,7 @@ class QuickAccessSheet extends StatefulWidget {
 class _QuickAccessSheetState extends State<QuickAccessSheet> {
   /// Активная модель: к ней применяется override типа.
   late final String _selected;
+  ChatModel get _current => widget.forChat ? store.model : defaultChatModel;
 
   /// Текущий override ('auto' — не задан, работает автораспознавание).
   String _type = ModelTypes.auto;
@@ -32,7 +35,7 @@ class _QuickAccessSheetState extends State<QuickAccessSheet> {
   @override
   void initState() {
     super.initState();
-    _selected = effectiveConfig().model.trim();
+    _selected = _current.modelId;
     _loadType();
   }
 
@@ -42,25 +45,17 @@ class _QuickAccessSheetState extends State<QuickAccessSheet> {
     setState(() => _type = t);
   }
 
-  /// Выбор модели: активируется пресет с этой моделью, иначе модель
-  /// записывается в активный пресет — единственный источник истины
-  /// (PresetStore.updateActivePresetModel; при отсутствии активного
-  /// пресета создаётся системный дефолтный). Шторка закрывается.
-  Future<void> _pickModel(String m) async {
-    Preset? matched;
-    for (final pr in presets.items) {
-      if (pr.model.trim() == m) {
-        matched = pr;
-        break;
-      }
-    }
-    if (matched != null) {
-      presets.setActive(matched.id);
+  Future<void> _pickModel(ChatModel choice) async {
+    if (widget.forChat) {
+      await store.selectModel(choice);
+    } else if (choice.presetId.isNotEmpty) {
+      await presets.setActive(choice.presetId);
+    } else if (choice.modelId == settings.model.trim()) {
+      await presets.clearActive();
     } else {
-      await presets.updateActivePresetModel(m);
+      await presets.setActive(PresetStore.defaultPresetId);
     }
-    if (!mounted) return;
-    Navigator.pop(context);
+    if (mounted) Navigator.pop(context);
   }
 
   /// Сохранение override типа; «Авто» удаляет override из хранилища.
@@ -83,18 +78,13 @@ class _QuickAccessSheetState extends State<QuickAccessSheet> {
       builder: (context, _) {
         final p = settings.palette;
         final links = WorkspaceLinks.maybeOf(context);
-        final models = <String>[];
-        void addModel(String raw) {
-          final m = raw.trim();
-          if (m.isEmpty || models.contains(m)) return;
-          models.add(m);
-        }
-
-        for (final pr in presets.items) {
-          addModel(pr.model);
-        }
-        addModel(settings.model);
-        final currentModel = effectiveConfig().model.trim();
+        final current = _current;
+        final models = <ChatModel>{
+          current,
+          defaultChatModel,
+          for (final pr in presets.items) modelForPreset(pr),
+          modelForPreset(null),
+        }..removeWhere((m) => m.modelId.isEmpty);
 
         return SafeArea(
           child: Padding(
@@ -114,6 +104,14 @@ class _QuickAccessSheetState extends State<QuickAccessSheet> {
                     ),
                   ),
                 ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: Text(
+                      widget.forChat
+                          ? 'Модель только для этого чата'
+                          : 'Модель для новых чатов',
+                      style: TextStyle(color: p.muted, fontSize: 13)),
+                ),
                 Flexible(
                   child: ListView(
                     shrinkWrap: true,
@@ -132,7 +130,7 @@ class _QuickAccessSheetState extends State<QuickAccessSheet> {
                           ListTile(
                             dense: true,
                             title: Text(
-                              m.replaceFirst(
+                              m.modelId.replaceFirst(
                                 RegExp(r'^models/', caseSensitive: false),
                                 '',
                               ),
@@ -145,7 +143,17 @@ class _QuickAccessSheetState extends State<QuickAccessSheet> {
                                 fontFamilyFallback: const ['monospace'],
                               ),
                             ),
-                            trailing: m == currentModel
+                            subtitle: m.presetId.isNotEmpty
+                                ? Text(
+                                    presetForModel(m)?.name ?? 'Профиль удалён',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis)
+                                : switch (m.connectionId) {
+                                    'polza' => const Text('Polza AI'),
+                                    'routerai' => const Text('RouterAI'),
+                                    _ => null,
+                                  },
+                            trailing: m == current
                                 ? Icon(Icons.check, size: 18, color: p.accent)
                                 : null,
                             onTap: () => _pickModel(m),
@@ -173,9 +181,8 @@ class _QuickAccessSheetState extends State<QuickAccessSheet> {
     );
   }
 
-  /// Секция «ГЕНЕРАЦИЯ»: тумблер «Поток (Stream)», привязанный к
-  /// presets.active.stream (сохраняется через PresetStore). Если активного
-  /// пресета нет, создаётся системный дефолтный.
+  /// Поток относится к выбранному профилю, который может отличаться
+  /// от используемого для новых диалогов.
   Widget _streamSection(Palette p) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -203,8 +210,11 @@ class _QuickAccessSheetState extends State<QuickAccessSheet> {
             'автоматически.',
             style: TextStyle(color: p.muted, fontSize: 12, height: 1.35),
           ),
-          value: presets.active?.stream ?? true,
-          onChanged: (v) => presets.updateActivePresetStream(v),
+          value: presetForModel(_current)?.stream ?? true,
+          onChanged:
+              _current.presetId.isNotEmpty && presetForModel(_current) == null
+                  ? null
+                  : (v) => presets.updateStreamFor(_current, v),
         ),
       ],
     );
@@ -280,9 +290,8 @@ class _QuickAccessSheetState extends State<QuickAccessSheet> {
         padding: const EdgeInsets.symmetric(horizontal: 13),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: selected
-              ? p.accent.withValues(alpha: 0.16)
-              : Colors.transparent,
+          color:
+              selected ? p.accent.withValues(alpha: 0.16) : Colors.transparent,
           borderRadius: BorderRadius.circular(18),
           border: Border.all(
             color: selected ? p.accent : p.border,

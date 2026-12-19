@@ -15,6 +15,7 @@ class Tool {
   static const String apiResponses = 'responses';
 
   final String id;
+  final String? mcpServerId;
   String name;
   String description;
 
@@ -39,6 +40,7 @@ class Tool {
 
   Tool({
     required this.id,
+    this.mcpServerId,
     required this.name,
     this.description = '',
     this.type = typeHttp,
@@ -54,11 +56,16 @@ class Tool {
 
   bool get isModel => type == typeModel;
 
+  // Discovery records have no HTTP endpoint. Older versions only added a prefix.
+  bool get isMcp => mcpServerId != null ||
+      (!isModel && endpoint.isEmpty && name.startsWith('mcp_'));
+
   /// Человекочитаемая подпись типа.
   String get typeLabel => isModel ? 'Модель-инструмент' : 'HTTP-инструмент';
 
   Map<String, dynamic> toJson() => {
         'id': id,
+        if (mcpServerId != null) 'mcpServerId': mcpServerId,
         'name': name,
         'description': description,
         'type': type,
@@ -76,6 +83,7 @@ class Tool {
     final rawType = ((j['type'] as String?) ?? typeHttp).trim();
     final rawApi = ((j['apiType'] as String?) ?? apiChat).trim();
     return Tool(
+      mcpServerId: j['mcpServerId'] as String?,
       id: (j['id'] as String?) ?? '',
       name: (j['name'] as String?) ?? 'Инструмент',
       description: (j['description'] as String?) ?? '',

@@ -83,10 +83,18 @@ void main() {
     await back(t);
     await tap(t, find.text('Интеграции'));
     expect(find.text('Режим поиска'), findsNothing);
-    await tap(t, find.text('Инструменты'));
-    expect(find.text('Добавить инструмент'), findsOneWidget);
+    expect(find.text('Инструменты'), findsNothing);
+    await tap(t, find.text('Коннекторы'));
+    expect(find.text('DeepWiki'), findsOneWidget);
+    expect(find.text('Добавить сервер'), findsNothing);
     await back(t);
-    expect(find.text('MCP-серверы'), findsOneWidget);
+    await tap(t, find.text('MCP-серверы'));
+    expect(find.text('Добавить сервер'), findsOneWidget);
+    expect(find.text('DeepWiki'), findsNothing);
+    await tap(t, find.text('Каталог коннекторов'));
+    expect(find.text('DeepWiki'), findsOneWidget);
+    await back(t);
+    expect(find.text('Добавить сервер'), findsOneWidget);
   });
 
   testWidgets('Back from settings and MCP restores the chat and both drafts',

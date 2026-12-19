@@ -1088,7 +1088,7 @@ class ChatScreenState extends State<ChatScreen> {
       final all = await storage.getTools();
       return [
         for (final t in all)
-          if (pr.enabledToolIds.contains(t.id)) t,
+          if (!t.isMcp && pr.enabledToolIds.contains(t.id)) t,
       ];
     } catch (_) {
       return const <Tool>[];

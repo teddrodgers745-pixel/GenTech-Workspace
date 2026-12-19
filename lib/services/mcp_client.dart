@@ -18,90 +18,147 @@ class McpClientException implements Exception {
   String toString() => message;
 }
 
-/// Клиент MCP-сервера: запрашивает список инструментов по JSON-RPC 2.0
-/// (метод tools/list) и превращает ответ в объекты [Tool].
+/// Discovers tools only. Each connection uses a separate HTTP session.
 class McpClient {
-  static const Duration _timeout = Duration(seconds: 30);
+  McpClient({http.Client Function()? createClient})
+      : _createClient = createClient ?? http.Client.new;
+  final http.Client Function() _createClient;
 
-  /// POST на адрес сервера с телом {'jsonrpc':'2.0','method':'tools/list','id':1}.
-  /// Если у сервера задан токен — отправляется заголовок Authorization: Bearer.
   Future<List<Tool>> fetchTools(McpServer server) async {
-    final url = server.url.trim();
-    if (url.isEmpty) {
-      throw McpClientException('У сервера не указан URL.');
+    final uri = Uri.tryParse(server.url.trim());
+    if (uri == null ||
+        uri.host.isEmpty ||
+        (uri.scheme != 'http' && uri.scheme != 'https')) {
+      throw McpClientException('Проверьте адрес сервера.');
     }
-    final uri = Uri.tryParse(url);
-    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
-      throw McpClientException('URL должен начинаться с http:// или https://.');
-    }
-
-    final headers = <String, String>{
-      'Content-Type': 'application/json',
-      'Accept': 'application/json',
-    };
-    final token = server.token.trim();
-    if (token.isNotEmpty) {
-      headers['Authorization'] = 'Bearer $token';
-    }
-
-    final client = http.Client();
+    final client = _createClient();
     try {
-      final resp = await client
-          .post(
-            uri,
-            headers: headers,
-            body: jsonEncode(<String, dynamic>{
-              'jsonrpc': '2.0',
-              'method': 'tools/list',
-              'id': 1,
-            }),
-          )
-          .timeout(_timeout);
-      if (resp.statusCode < 200 || resp.statusCode >= 300) {
-        throw McpClientException(
-          'Ошибка HTTP ${resp.statusCode}. Проверьте адрес и токен сервера.',
-        );
-      }
-      return _parse(resp.body);
+      return await _discover(client, uri, server.token.trim())
+          .timeout(const Duration(seconds: 30));
     } on McpClientException {
       rethrow;
     } on TimeoutException {
       throw McpClientException('Сервер не ответил за 30 секунд.');
+    } on FormatException {
+      throw McpClientException('Неверный формат ответа сервера.');
     } catch (_) {
       throw McpClientException(
-        'Не удалось соединиться с сервером. Проверьте адрес и сеть.',
-      );
+          'Не удалось соединиться с сервером. Проверьте адрес и сеть.');
     } finally {
       client.close();
     }
   }
 
-  /// Разбор ответа: извлекаем массив 'tools' из поля 'result'.
-  List<Tool> _parse(String body) {
-    dynamic decoded;
-    try {
-      decoded = jsonDecode(body);
-    } catch (_) {
-      throw McpClientException('Сервер вернул не JSON.');
+  Future<List<Tool>> _discover(
+      http.Client client, Uri uri, String token) async {
+    final headers = {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json, text/event-stream',
+      if (token.isNotEmpty) 'Authorization': 'Bearer $token',
+    };
+    int sequence = 0;
+    Future<Map> rpc(String method, {Map? params, bool notify = false}) async {
+      final id = ++sequence;
+      final request = http.Request('POST', uri)
+        ..followRedirects = false
+        ..headers.addAll(headers)
+        ..body = jsonEncode({
+          'jsonrpc': '2.0',
+          if (!notify) 'id': id,
+          'method': method,
+          if (params != null) 'params': params,
+        });
+      final response = await client.send(request);
+      final status = response.statusCode;
+      if (status == 401 || status == 403) {
+        throw McpClientException(
+            'Нет доступа. Проверьте токен и права на сервисе.');
+      }
+      if (status < 200 || status >= 300) {
+        throw McpClientException(
+            'Ошибка HTTP $status. Проверьте адрес сервера.');
+      }
+      if (notify) {
+        await response.stream.drain<void>();
+        return {};
+      }
+      final message = await _message(response, id);
+      final error = message['error'];
+      if (error != null) {
+        // Older JSON-RPC servers only expose tools/list.
+        if (method == 'initialize' && error is Map && error['code'] == -32601) {
+          return {};
+        }
+        // Never echo arbitrary server text, which may contain credentials.
+        throw McpClientException('Сервер отклонил запрос $method.');
+      }
+      final result = message['result'];
+      if (result is! Map) throw const FormatException();
+      if (method == 'initialize') {
+        final session = response.headers['mcp-session-id'];
+        if (session != null) headers['Mcp-Session-Id'] = session;
+      }
+      return result;
     }
-    if (decoded is! Map) {
-      throw McpClientException('Неверный формат ответа сервера.');
-    }
-    final map = Map<String, dynamic>.from(decoded);
 
-    final err = map['error'];
-    if (err is Map) {
-      final msg = err['message'];
-      throw McpClientException(
-        'Ошибка сервера: ${msg is String && msg.trim().isNotEmpty ? msg : 'неизвестная ошибка'}',
-      );
+    final init = await rpc('initialize', params: {
+      'protocolVersion': '2025-06-18',
+      'capabilities': {},
+      'clientInfo': {'name': 'GenTech Workspace', 'version': '0.3.4'},
+    });
+    final protocol = init['protocolVersion'];
+    if (protocol is String) {
+      if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(protocol)) {
+        throw const FormatException();
+      }
+      headers['MCP-Protocol-Version'] = protocol;
+      await rpc('notifications/initialized', notify: true);
     }
+    final out = <Tool>[];
+    final cursors = <String>{};
+    String? cursor;
+    do {
+      final page = await rpc('tools/list',
+          params: cursor == null ? null : {'cursor': cursor});
+      out.addAll(_parse(page));
+      cursor = page['nextCursor'] as String?;
+      if (cursor != null && (!cursors.add(cursor) || cursors.length >= 20)) {
+        throw McpClientException(
+            'Сервер вернул слишком много страниц инструментов.');
+      }
+    } while (cursor != null);
+    return out;
+  }
 
-    final result = map['result'];
-    if (result is! Map) {
-      throw McpClientException('В ответе нет результата tools/list.');
+  /// A stream can remain open after the matching JSON-RPC response.
+  Future<Map> _message(http.StreamedResponse response, int id) async {
+    final mime = response.headers['content-type'] ?? '';
+    var bytes = 0;
+    final text = response.stream.map((chunk) {
+      bytes += chunk.length;
+      if (bytes > 4 * 1024 * 1024) {
+        throw McpClientException('Слишком большой ответ сервера.');
+      }
+      return chunk;
+    }).transform(utf8.decoder);
+    if (!mime.toLowerCase().startsWith('text/event-stream')) {
+      final obj = jsonDecode(await text.join());
+      if (obj is Map && (obj['id'] == null || obj['id'] == id)) return obj;
+    } else {
+      final data = <String>[];
+      await for (final line in text.transform(const LineSplitter())) {
+        if (line.startsWith('data:')) data.add(line.substring(5).trimLeft());
+        if (line.isEmpty && data.isNotEmpty) {
+          final obj = jsonDecode(data.join('\n'));
+          data.clear();
+          if (obj is Map && obj['id'] == id) return obj;
+        }
+      }
     }
-    final res = Map<String, dynamic>.from(result);
+    throw const FormatException();
+  }
+
+  List<Tool> _parse(Map res) {
     final rawTools = res['tools'];
     if (rawTools is! List) {
       throw McpClientException('Сервер не вернул список инструментов.');

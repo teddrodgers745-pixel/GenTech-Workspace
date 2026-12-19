@@ -51,7 +51,7 @@ class _PresetEditScreenState extends State<PresetEditScreen> {
     // подряд в старых версиях): без этого переключение одного тумблера
     // включало все инструменты с тем же id.
     final seen = <String>{};
-    list.retainWhere((t) => t.id.isNotEmpty && seen.add(t.id));
+    list.retainWhere((t) => !t.isMcp && t.id.isNotEmpty && seen.add(t.id));
     setState(() => _tools = list);
   }
 

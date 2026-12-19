@@ -159,7 +159,7 @@ class Storage {
   }
 
   // MCP server methods
-  Future<List<McpServer>> getMcpServers() async {
+  Future<List<McpServer>> getMcpServers({bool strict = false}) async {
     try {
       final s = await getString('mcp_servers');
       if (s == null) return [];
@@ -168,9 +168,17 @@ class Storage {
           .map((e) => McpServer.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList();
     } catch (_) {
+      if (strict) rethrow;
       return [];
     }
   }
+
+  /// Keep discovered tools and their server in the same encrypted write.
+  Future<bool> saveMcpData(List<McpServer> servers, List<Tool> tools) =>
+      vault.update({
+        'mcp_servers': jsonEncode(servers.map((s) => s.toJson()).toList()),
+        'tools': jsonEncode(tools.map((t) => t.toJson()).toList()),
+      });
 
   Future<bool> setMcpServers(List<McpServer> servers) => setString(
       'mcp_servers', jsonEncode(servers.map((m) => m.toJson()).toList()));

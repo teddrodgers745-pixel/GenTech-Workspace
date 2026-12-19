@@ -18,7 +18,7 @@ import '../widgets/polza_auth_section.dart';
 import '../widgets/routerai_auth_section.dart';
 import '../widgets/search_settings_section.dart';
 import '../ui/screens/mcp_screen.dart';
-import '../ui/screens/tools_screen.dart';
+import '../ui/screens/connectors_screen.dart';
 import '../widgets/message_view.dart';
 import '../widgets/theme_toggle_action.dart';
 
@@ -296,7 +296,7 @@ class SettingsScreenState extends State<SettingsScreen> {
       SettingsArea.appearance:
           '${p.name} · ${settings.bodyFont} · ${settings.fontSizeN.value.round()}',
       SettingsArea.chat: 'Озвучка, расходы и валюта',
-      SettingsArea.integrations: 'MCP-серверы и HTTP-инструменты',
+      SettingsArea.integrations: 'Коннекторы и MCP-серверы',
       SettingsArea.search: 'Режим поиска и источники данных',
     };
     return ListView(
@@ -653,13 +653,29 @@ class SettingsScreenState extends State<SettingsScreen> {
         SettingsArea.integrations => [
             Card(
               child: ListTile(
+                leading: Icon(Icons.extension_outlined, color: p.accent),
+                title: const Text('Коннекторы'),
+                subtitle: Text(
+                  'Готовые сервисы для поиска, чтения сайтов и документации',
+                  style: TextStyle(color: p.muted, fontSize: 13),
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(builder: (_) => const ConnectorsScreen()),
+                ),
+              ),
+            ),
+            const SizedBox(height: 9),
+            Card(
+              child: ListTile(
                 leading: Icon(Icons.dns_outlined, color: p.accent),
                 title: const Text('MCP-серверы'),
                 subtitle: Text(
                   settings.mcpEnabled
-                      ? 'Подключение серверов и выбор источников данных'
+                      ? 'Управление подключениями и добавление сервера по адресу'
                       : 'Использование серверов выключено',
-                  style: TextStyle(color: p.muted, fontSize: 12),
+                  style: TextStyle(color: p.muted, fontSize: 13),
                 ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: WorkspaceLinks.maybeOf(context)?.openMcp ??
@@ -667,22 +683,6 @@ class SettingsScreenState extends State<SettingsScreen> {
                           context,
                           MaterialPageRoute(builder: (_) => const McpScreen()),
                         ),
-              ),
-            ),
-            const SizedBox(height: 9),
-            Card(
-              child: ListTile(
-                leading: Icon(Icons.build_outlined, color: p.accent),
-                title: const Text('Инструменты'),
-                subtitle: Text(
-                  'Настройка HTTP-запросов и список инструментов MCP',
-                  style: TextStyle(color: p.muted, fontSize: 12),
-                ),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const ToolsScreen()),
-                ),
               ),
             ),
           ],

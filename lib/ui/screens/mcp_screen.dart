@@ -4,113 +4,67 @@ import 'package:flutter/material.dart';
 
 import '../../app_state.dart';
 import '../../features/workspace/workspace_links.dart';
-import '../../core/storage.dart';
+import '../../core/mcp_registry.dart';
 import '../../models/mcp_server.dart';
-import '../../models/tool.dart';
 import '../../services/mcp_client.dart';
 import '../../theme.dart';
 import '../../widgets/theme_toggle_action.dart';
+import 'connectors_screen.dart';
 
-/// Экран управления MCP-серверами: список, добавление, редактирование
-/// и удаление. Готовый коннектор подключается одной кнопкой: сервер
-/// сохраняется, затем сразу загружаются его инструменты.
+/// Advanced management for both manually added and catalog servers.
 class McpScreen extends StatefulWidget {
-  const McpScreen({super.key});
+  const McpScreen({super.key, this.registry});
+  final McpRegistry? registry;
 
   @override
   State<McpScreen> createState() => _McpScreenState();
 }
 
-/// Готовый коннектор из каталога: добавляется одной кнопкой, без ключа.
-class _CatalogItem {
-  final String name;
-  final String url;
-  final String description;
-  const _CatalogItem(this.name, this.url, this.description);
-}
-
 class _McpScreenState extends State<McpScreen> {
-  /// Каталог готовых коннекторов (MCP), доступных без ключа.
-  static const List<_CatalogItem> _catalog = [
-    _CatalogItem('Parallel Search', 'https://search.parallel.ai/mcp',
-        'Умный поиск в интернете и чтение страниц. Идеален для поиска свежих новостей и фактов.'),
-    _CatalogItem('DeepWiki', 'https://mcp.deepwiki.com/mcp',
-        'Доступ к документации и вики по любым открытым GitHub-репозиториям.'),
-    _CatalogItem('Firecrawl', 'https://mcp.firecrawl.dev/mcp',
-        'Парсинг сложных сайтов, обход блокировок и извлечение чистого текста.'),
-    _CatalogItem('Exa', 'https://mcp.exa.ai/mcp',
-        'Семантический поиск, который понимает смысл запроса, а не только ключевые слова.'),
-    _CatalogItem('Tavily', 'https://mcp.tavily.com/mcp',
-        'Быстрый поиск актуальных новостей и данных из интернета в реальном времени.'),
-  ];
-
-  List<McpServer> _servers = [];
-
-  /// Имена инструментов, загруженных с каждого сервера (id -> имена).
-  final Map<String, List<String>> _serverTools = <String, List<String>>{};
-
-  /// id серверов, для которых идёт загрузка инструментов.
-  final Set<String> _loading = <String>{};
-
-  /// URL готовых коннекторов, которые сейчас подключаются.
-  final Set<String> _catalogLoading = <String>{};
+  late final _registry = widget.registry ?? mcpRegistry;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _registry.reload();
   }
 
-  Future<void> _load() async {
-    final list = await storage.getMcpServers();
-    final tools = await storage.getTools();
-    if (!mounted) return;
-    _serverTools.clear();
-    for (final s in list) {
-      _serverTools[s.id] = _namesFor(s, tools);
+  Future<void> _perform(Future<void> Function() action) async {
+    try {
+      await action();
+    } on McpClientException catch (e) {
+      if (mounted) _snack(e.message);
     }
-    setState(() => _servers = list);
-  }
-
-  /// Имена инструментов сервера без технического префикса.
-  static List<String> _namesFor(McpServer s, List<Tool> tools) {
-    final prefix = 'mcp_${_sanitize(s.name)}_';
-    return [
-      for (final t in tools)
-        if (t.name.startsWith(prefix)) t.name.substring(prefix.length),
-    ];
   }
 
   void _snack(String text) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 
-  static void _disposeControllers(List<TextEditingController> list) {
-    for (final c in list) {
-      c.dispose();
-    }
-  }
-
   Future<void> _openDialog({McpServer? existing}) async {
-    final name = TextEditingController(text: existing?.name ?? '');
-    final url = TextEditingController(text: existing?.url ?? '');
-    final token = TextEditingController(text: existing?.token ?? '');
+    var name = existing?.name ?? '';
+    var url = existing?.url ?? '';
+    var token = '';
+    var tokenEdited = false;
 
     final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
         title: Text(existing == null ? 'Добавить сервер' : 'Изменить сервер'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            TextField(
-              controller: name,
+            TextFormField(
+              initialValue: name,
+              onChanged: (v) => name = v,
               textCapitalization: TextCapitalization.sentences,
               decoration: const InputDecoration(labelText: 'Название'),
             ),
             const SizedBox(height: 12),
-            TextField(
-              controller: url,
+            TextFormField(
+              initialValue: url,
+              onChanged: (v) => url = v,
               autocorrect: false,
               keyboardType: TextInputType.url,
               decoration: const InputDecoration(
@@ -119,8 +73,12 @@ class _McpScreenState extends State<McpScreen> {
               ),
             ),
             const SizedBox(height: 12),
-            TextField(
-              controller: token,
+            TextFormField(
+              initialValue: existing?.token ?? '',
+              onChanged: (v) {
+                tokenEdited = true;
+                token = v.trim();
+              },
               obscureText: true,
               autocorrect: false,
               enableSuggestions: false,
@@ -143,49 +101,39 @@ class _McpScreenState extends State<McpScreen> {
       ),
     );
 
-    if (saved != true) {
-      _disposeControllers([name, url, token]);
-      return;
-    }
-    if (!mounted) {
-      _disposeControllers([name, url, token]);
-      return;
-    }
+    if (saved != true || !mounted) return;
 
-    final n = name.text.trim();
-    final u = url.text.trim();
+    final n = name.trim();
+    final u = url.trim();
     final uri = Uri.tryParse(u);
     if (n.isEmpty) {
-      _disposeControllers([name, url, token]);
       _snack('Введите название сервера');
       return;
     }
     if (u.isEmpty ||
         uri == null ||
+        uri.host.isEmpty ||
         (uri.scheme != 'http' && uri.scheme != 'https')) {
-      _disposeControllers([name, url, token]);
       _snack('URL должен начинаться с http:// или https://');
       return;
     }
 
+    // Never forward an existing credential to a newly entered address.
+    if (!tokenEdited && existing != null) {
+      if (u == existing.url) {
+        token = existing.token;
+      } else if (existing.token.isNotEmpty) {
+        _snack('Адрес изменён. Для нового подключения введите токен заново.');
+      }
+    }
     final server = McpServer(
       id: existing?.id ?? newId(),
       name: n,
       url: u,
-      token: token.text.trim(),
+      token: token,
     );
-    _disposeControllers([name, url, token]);
 
-    final list = await storage.getMcpServers();
-    final i = list.indexWhere((x) => x.id == server.id);
-    if (i >= 0) {
-      list[i] = server;
-    } else {
-      list.add(server);
-    }
-    await storage.setMcpServers(list);
-    if (!mounted) return;
-    await _load();
+    await _perform(() => _registry.save(server));
   }
 
   Future<void> _confirmDelete(McpServer s) async {
@@ -193,7 +141,8 @@ class _McpScreenState extends State<McpScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Удалить сервер?'),
-        content: Text(s.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+        content: Text(
+            'Подключение «${s.name}» и его загруженные инструменты будут удалены с устройства.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -206,24 +155,23 @@ class _McpScreenState extends State<McpScreen> {
         ],
       ),
     );
-    if (ok ?? false) {
-      final list = await storage.getMcpServers();
-      list.removeWhere((x) => x.id == s.id);
-      await storage.setMcpServers(list);
-      if (!mounted) return;
-      await _load();
+    if (mounted && ok == true) {
+      await _perform(() => _registry.remove(s));
     }
   }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: settings,
-    builder: (context, _) => _buildContent(context, settings.palette),
-  );
+        listenable: Listenable.merge([settings, _registry]),
+        builder: (context, _) => _buildContent(context, settings.palette),
+      );
 
   Widget _buildContent(BuildContext context, Palette p) {
     return Scaffold(
-      appBar: AppBar(actions: const [ThemeToggleAction()], leading: WorkspaceLinks.backButton(context), title: const Text('MCP-серверы')),
+      appBar: AppBar(
+          actions: const [ThemeToggleAction()],
+          leading: WorkspaceLinks.backButton(context),
+          title: const Text('MCP-серверы')),
       body: SafeArea(
         child: Column(
           children: [
@@ -237,19 +185,38 @@ class _McpScreenState extends State<McpScreen> {
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Использовать MCP-серверы'),
                     subtitle: Text(
-                      'Инструменты подключённых серверов доступны модели',
+                      'Разрешить загрузку инструментов с серверов и из каталога коннекторов',
                       style: TextStyle(color: p.muted, fontSize: 12),
                     ),
                     value: settings.mcpEnabled,
                     onChanged: (v) => settings.setMcpEnabled(v),
                   ),
                   const SizedBox(height: 4),
-                  _catalogSection(p),
+                  Card(
+                    child: ListTile(
+                      leading: Icon(Icons.extension_outlined, color: p.accent),
+                      title: const Text('Каталог коннекторов'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                ConnectorsScreen(registry: _registry),
+                          )),
+                    ),
+                  ),
                   const SizedBox(height: 16),
-                  if (_servers.isEmpty)
+                  if (!_registry.loaded)
+                    const LinearProgressIndicator()
+                  else if (_registry.readError != null) ...[
+                    Text(_registry.readError!),
+                    TextButton(
+                        onPressed: _registry.reload,
+                        child: const Text('Повторить')),
+                  ] else if (_registry.servers.isEmpty)
                     _empty(p)
                   else
-                    for (final s in _servers) _tile(s, p),
+                    for (final s in _registry.servers) _tile(s, p),
                 ],
               ),
             ),
@@ -258,7 +225,11 @@ class _McpScreenState extends State<McpScreen> {
               child: SizedBox(
                 width: double.infinity,
                 child: ElevatedButton.icon(
-                  onPressed: _openDialog,
+                  onPressed: _registry.busy ||
+                          !_registry.loaded ||
+                          _registry.readError != null
+                      ? null
+                      : _openDialog,
                   icon: const Icon(Icons.add),
                   label: const Text('Добавить сервер'),
                 ),
@@ -270,148 +241,8 @@ class _McpScreenState extends State<McpScreen> {
     );
   }
 
-  /// Секция готовых коннекторов: карточки с кнопкой «Добавить».
-  Widget _catalogSection(Palette p) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          'ГОТОВЫЕ КОННЕКТОРЫ',
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.6,
-            color: p.accent,
-          ),
-        ),
-        const SizedBox(height: 10),
-        for (final c in _catalog) _catalogTile(c, p),
-      ],
-    );
-  }
-
-  Widget _catalogTile(_CatalogItem c, Palette p) {
-    final added = _servers.any((x) => x.url.trim() == c.url);
-    final busy = _catalogLoading.contains(c.url);
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
-      decoration: BoxDecoration(
-        color: p.card,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: p.border),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  c.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontWeight: FontWeight.w600, color: p.text),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  c.description,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: p.muted,
-                    fontSize: 11.5,
-                    height: 1.35,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          if (busy)
-            _busyButton(p)
-          else if (added)
-            Icon(Icons.check_circle_rounded, color: p.accent, size: 22)
-          else
-            TextButton(
-              onPressed: () => _addFromCatalog(c),
-              child: const Text('Добавить'),
-            ),
-        ],
-      ),
-    );
-  }
-
-  /// Кнопка в состоянии загрузки: индикатор вместо надписи.
-  Widget _busyButton(Palette p) {
-    return Container(
-      height: 36,
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: p.border),
-      ),
-      child: const Center(
-        child: SizedBox(
-          width: 16,
-          height: 16,
-          child: CircularProgressIndicator(strokeWidth: 2),
-        ),
-      ),
-    );
-  }
-
-  /// Подключение готового коннектора одним нажатием (без ключа):
-  /// сервер сохраняется в Storage, затем сразу загружаются его инструменты.
-  /// Дополнительных нажатий пользователю делать не нужно.
-  Future<void> _addFromCatalog(_CatalogItem c) async {
-    if (_catalogLoading.contains(c.url)) return;
-    final list = await storage.getMcpServers();
-    if (list.any((x) => x.url.trim() == c.url)) {
-      _snack('Коннектор «${c.name}» уже добавлен');
-      return;
-    }
-
-    final server = McpServer(id: newId(), name: c.name, url: c.url);
-    list.add(server);
-    await storage.setMcpServers(list);
-    if (!mounted) return;
-    setState(() {
-      _catalogLoading.add(c.url);
-      _servers = list;
-    });
-
-    List<Tool> fetched;
-    try {
-      fetched = await McpClient().fetchTools(server);
-    } on McpClientException catch (e) {
-      if (!mounted) return;
-      setState(() => _catalogLoading.remove(c.url));
-      _snack('Ошибка подключения: ${e.message}');
-      return;
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _catalogLoading.remove(c.url));
-      _snack('Ошибка подключения: не удалось соединиться с сервером');
-      return;
-    }
-
-    final saved = await _saveTools(server, fetched);
-    if (!mounted) return;
-    setState(() {
-      _catalogLoading.remove(c.url);
-      if (saved) _serverTools[server.id] = _namesFor(server, fetched);
-    });
-    if (saved) {
-      _snack('Инструменты загружены');
-    } else {
-      _snack('Ошибка подключения: не удалось сохранить инструменты');
-    }
-  }
-
   Widget _tile(McpServer s, Palette p) {
-    final tools = _serverTools[s.id] ?? const <String>[];
+    final tools = _registry.names(s);
     final toolsLabel = tools.isEmpty
         ? 'Инструменты не загружены'
         : 'Инструменты: ${tools.join(', ')}';
@@ -439,7 +270,7 @@ class _McpScreenState extends State<McpScreen> {
               children: [
                 const SizedBox(height: 2),
                 Text(
-                  s.url,
+                  Uri.tryParse(s.url)?.host ?? 'Адрес сервера',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -465,17 +296,18 @@ class _McpScreenState extends State<McpScreen> {
             trailing: IconButton(
               tooltip: 'Удалить',
               icon: const Icon(Icons.delete_outline, size: 20),
-              onPressed: () => _confirmDelete(s),
+              onPressed: _registry.busy ? null : () => _confirmDelete(s),
             ),
-            onTap: () => _openDialog(existing: s),
+            onTap: _registry.busy ? null : () => _openDialog(existing: s),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
             child: Align(
               alignment: Alignment.centerLeft,
-              child: _loading.contains(s.id)
+              child: _registry.activeUrl == s.url
                   ? const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      padding:
+                          EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                       child: SizedBox(
                         width: 16,
                         height: 16,
@@ -483,7 +315,12 @@ class _McpScreenState extends State<McpScreen> {
                       ),
                     )
                   : TextButton.icon(
-                      onPressed: () => _fetchTools(s),
+                      onPressed: _registry.busy || !settings.mcpEnabled
+                          ? null
+                          : () => _perform(() async {
+                                await _registry.discover(s);
+                                if (mounted) _snack('Инструменты обновлены');
+                              }),
                       icon: const Icon(Icons.refresh, size: 16),
                       label: const Text('Загрузить инструменты'),
                       style: TextButton.styleFrom(
@@ -502,65 +339,6 @@ class _McpScreenState extends State<McpScreen> {
         ],
       ),
     );
-  }
-
-  /// Загружает инструменты сервера через MCP-клиент и сохраняет их
-  /// в общем хранилище инструментов (ключ 'tools') с префиксом сервера.
-  Future<void> _fetchTools(McpServer s) async {
-    if (_loading.contains(s.id)) return;
-    setState(() => _loading.add(s.id));
-
-    List<Tool> fetched;
-    try {
-      fetched = await McpClient().fetchTools(s);
-    } on McpClientException catch (e) {
-      if (mounted) {
-        setState(() => _loading.remove(s.id));
-        _snack(e.message);
-      }
-      return;
-    } catch (_) {
-      if (mounted) {
-        setState(() => _loading.remove(s.id));
-        _snack('Не удалось соединиться с сервером. Проверьте адрес и сеть.');
-      }
-      return;
-    }
-
-    final saved = await _saveTools(s, fetched);
-    if (!mounted) return;
-    setState(() {
-      _loading.remove(s.id);
-      if (saved) _serverTools[s.id] = _namesFor(s, fetched);
-    });
-    if (saved) {
-      _snack('Загружено инструментов: ${fetched.length}');
-    } else {
-      _snack('Не удалось сохранить инструменты.');
-    }
-  }
-
-  /// Сохраняет полученные инструменты в общий список (ключ 'tools'),
-  /// заменяя прежние инструменты этого же сервера.
-  Future<bool> _saveTools(McpServer s, List<Tool> fetched) async {
-    final prefix = 'mcp_${_sanitize(s.name)}_';
-    try {
-      final all = await storage.getTools();
-      all.removeWhere((t) => t.name.startsWith(prefix));
-      for (final t in fetched) {
-        t.name = '$prefix${_sanitize(t.name)}';
-        all.add(t);
-      }
-      return await storage.setTools(all);
-    } catch (_) {
-      return false;
-    }
-  }
-
-  /// Допустимые символы имени функции: латиница, цифры, '_' и '-'.
-  static String _sanitize(String raw) {
-    final s = raw.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
-    return s.isEmpty ? 'tool' : s;
   }
 
   Widget _empty(Palette p) {
@@ -582,7 +360,7 @@ class _McpScreenState extends State<McpScreen> {
             ),
             const SizedBox(height: 8),
             Text(
-              'MCP-сервер расширяет возможности модели дополнительными инструментами. Добавьте первый сервер кнопкой ниже.',
+              'Выберите сервис в каталоге коннекторов или добавьте свой сервер по адресу.',
               textAlign: TextAlign.center,
               style: TextStyle(color: p.muted, fontSize: 13),
             ),

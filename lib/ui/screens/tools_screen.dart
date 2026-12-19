@@ -64,21 +64,32 @@ class _ToolsScreenState extends State<ToolsScreen> {
       ),
     );
     if (ok ?? false) {
-      _tools.removeWhere((x) => x.id == t.id);
-      await storage.setTools(_tools);
-      if (mounted) setState(() {});
+      try {
+        final all = await storage.getTools(strict: true);
+        all.removeWhere((x) => !x.isMcp && x.id == t.id);
+        if (!await storage.setTools(all)) throw StateError('Save failed');
+        if (mounted) await _load();
+      } catch (_) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Не удалось сохранить изменения.')),
+          );
+        }
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: settings,
-    builder: (context, _) => _buildContent(context, settings.palette),
-  );
+        listenable: settings,
+        builder: (context, _) => _buildContent(context, settings.palette),
+      );
 
   Widget _buildContent(BuildContext context, Palette p) {
     return Scaffold(
-      appBar: AppBar(actions: const [ThemeToggleAction()], title: const Text('Инструменты')),
+      appBar: AppBar(
+          actions: const [ThemeToggleAction()],
+          title: const Text('Инструменты')),
       body: SafeArea(
         child: Column(
           children: [
@@ -108,10 +119,6 @@ class _ToolsScreenState extends State<ToolsScreen> {
     );
   }
 
-  /// В существующих записях префикс может быть в имени, а не в id.
-  bool _isMcp(Tool t) =>
-      t.id.startsWith('mcp_') || t.name.startsWith('mcp_');
-
   /// Название для отображения: убираем префикс 'mcp_' и заменяем
   /// подчёркивания пробелами, каждое слово — с заглавной буквы.
   /// Например, 'mcp_Parallel_Search_web_search' -> 'Parallel Search Web Search'.
@@ -134,7 +141,8 @@ class _ToolsScreenState extends State<ToolsScreen> {
     if (s.toLowerCase().startsWith(purpose.toLowerCase())) {
       s = s.substring(purpose.length).trim();
     }
-    if (!_isMcp(t) || s.isEmpty ||
+    if (!t.isMcp ||
+        s.isEmpty ||
         RegExp(r'[А-Яа-яЁё]').hasMatch(s) ||
         !RegExp(r'[A-Za-z]').hasMatch(s)) {
       return s;
@@ -143,7 +151,8 @@ class _ToolsScreenState extends State<ToolsScreen> {
     final lower = s.toLowerCase();
     bool has(String pattern) => RegExp(pattern).hasMatch(lower);
     final search = has(r'\b(search\w*|find\w*|lookup|look up)\b');
-    final fetch = has(r'\b(fetch\w*|read\w*|retriev\w*|extract\w*|scrap\w*|crawl\w*)\b');
+    final fetch =
+        has(r'\b(fetch\w*|read\w*|retriev\w*|extract\w*|scrap\w*|crawl\w*)\b');
     if (search && has(r'\b(web|internet|online)\b')) {
       return fetch
           ? 'Выполняет поиск в интернете и получает содержимое.'
@@ -169,7 +178,7 @@ class _ToolsScreenState extends State<ToolsScreen> {
   }
 
   Widget _tile(Tool t, Palette p) {
-    final mcp = _isMcp(t);
+    final mcp = t.isMcp;
     final subtitle = _displaySubtitle(t);
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -226,9 +235,11 @@ class _ToolsScreenState extends State<ToolsScreen> {
             ],
             const SizedBox(height: 2),
             Text(
-              t.isModel
-                  ? 'Модель · ${t.modelId.trim().isEmpty ? t.baseUrl.trim() : t.modelId.trim()}'
-                  : '${t.method.toUpperCase()} · ${t.endpoint}',
+              mcp
+                  ? 'Только просмотр · Управление в интеграциях'
+                  : t.isModel
+                      ? 'Модель · ${t.modelId.trim().isEmpty ? t.baseUrl.trim() : t.modelId.trim()}'
+                      : '${t.method.toUpperCase()} · ${t.endpoint}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -240,12 +251,14 @@ class _ToolsScreenState extends State<ToolsScreen> {
             ),
           ],
         ),
-        trailing: IconButton(
-          tooltip: 'Удалить',
-          icon: const Icon(Icons.delete_outline, size: 20),
-          onPressed: () => _confirmDelete(t),
-        ),
-        onTap: () => _openEditor(existing: t),
+        trailing: mcp
+            ? null
+            : IconButton(
+                tooltip: 'Удалить',
+                icon: const Icon(Icons.delete_outline, size: 20),
+                onPressed: () => _confirmDelete(t),
+              ),
+        onTap: mcp ? null : () => _openEditor(existing: t),
       ),
     );
   }
@@ -279,4 +292,3 @@ class _ToolsScreenState extends State<ToolsScreen> {
     );
   }
 }
-

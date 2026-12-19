@@ -6,6 +6,7 @@ import '../core/models/message_part.dart';
 /// Статусы специального сообщения-вызова инструмента.
 const String toolStatusRunning = 'running';
 const String toolStatusDone = 'done';
+const String toolStatusCancelled = 'cancelled';
 const String toolStatusError = 'error';
 
 /// Снимок запроса, необходимый для повторной генерации.

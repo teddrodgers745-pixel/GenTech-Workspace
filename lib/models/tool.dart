@@ -16,6 +16,10 @@ class Tool {
 
   final String id;
   final String? mcpServerId;
+  // Exact wire name, distinct from the sanitized alias exposed to the LLM.
+  final String? mcpRemoteName;
+  bool get callableMcp => (mcpServerId?.isNotEmpty ?? false) &&
+      (mcpRemoteName?.isNotEmpty ?? false);
   String name;
   String description;
 
@@ -41,6 +45,7 @@ class Tool {
   Tool({
     required this.id,
     this.mcpServerId,
+    this.mcpRemoteName,
     required this.name,
     this.description = '',
     this.type = typeHttp,
@@ -65,6 +70,7 @@ class Tool {
 
   Map<String, dynamic> toJson() => {
         'id': id,
+        if (mcpRemoteName != null) 'mcpRemoteName': mcpRemoteName,
         if (mcpServerId != null) 'mcpServerId': mcpServerId,
         'name': name,
         'description': description,
@@ -83,6 +89,7 @@ class Tool {
     final rawType = ((j['type'] as String?) ?? typeHttp).trim();
     final rawApi = ((j['apiType'] as String?) ?? apiChat).trim();
     return Tool(
+      mcpRemoteName: j['mcpRemoteName'] as String?,
       mcpServerId: j['mcpServerId'] as String?,
       id: (j['id'] as String?) ?? '',
       name: (j['name'] as String?) ?? 'Инструмент',

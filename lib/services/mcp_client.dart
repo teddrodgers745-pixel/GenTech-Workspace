@@ -18,22 +18,64 @@ class McpClientException implements Exception {
   String toString() => message;
 }
 
-/// Discovers tools only. Each connection uses a separate HTTP session.
+typedef _Rpc = Future<Map> Function(String method, {Map? params, bool notify});
+
+/// Each operation uses an isolated session. A call is never retried automatically.
 class McpClient {
   McpClient({http.Client Function()? createClient})
       : _createClient = createClient ?? http.Client.new;
   final http.Client Function() _createClient;
+  http.Client? _active;
+  void cancel() => _active?.close();
 
-  Future<List<Tool>> fetchTools(McpServer server) async {
+  Future<List<Tool>> fetchTools(McpServer server) =>
+      _session(server, _discover);
+
+  Future<String> callTool(
+          McpServer server, String name, Map<String, dynamic> args,
+          {required bool Function() stillAllowed}) =>
+      _session(server, (rpc) async {
+        if (!stillAllowed()) throw McpClientException('Вызов отменён.');
+        final result =
+            await rpc('tools/call', params: {'name': name, 'arguments': args});
+        if (result['isError'] == true) {
+          throw McpClientException('Сервис сообщил об ошибке выполнения.');
+        }
+        final blocks = result['content'];
+        final structured = result['structuredContent'];
+        var text = structured is Map
+            ? jsonEncode(structured)
+            : [
+                if (blocks is List)
+                  for (final part in blocks)
+                    if (part is Map &&
+                        part['type'] == 'text' &&
+                        part['text'] is String)
+                      part['text'] as String,
+              ].join('\n');
+        if (text.trim().isEmpty) {
+          throw McpClientException('Сервис не вернул текстовых данных.');
+        }
+        if (server.token.trim().isNotEmpty) {
+          text = text.replaceAll(server.token.trim(), '[скрыто]');
+        }
+        if (text.length > 16000)
+          text =
+              '${String.fromCharCodes(text.runes.take(15000))}… [результат сокращён]';
+        return text;
+      });
+
+  Future<T> _session<T>(
+      McpServer server, Future<T> Function(_Rpc) action) async {
     final uri = Uri.tryParse(server.url.trim());
     if (uri == null ||
         uri.host.isEmpty ||
         (uri.scheme != 'http' && uri.scheme != 'https')) {
       throw McpClientException('Проверьте адрес сервера.');
     }
-    final client = _createClient();
+    final client = _active = _createClient();
     try {
-      return await _discover(client, uri, server.token.trim())
+      return await _initialize(client, uri, server.token.trim(), action)
           .timeout(const Duration(seconds: 30));
     } on McpClientException {
       rethrow;
@@ -45,12 +87,13 @@ class McpClient {
       throw McpClientException(
           'Не удалось соединиться с сервером. Проверьте адрес и сеть.');
     } finally {
+      if (identical(_active, client)) _active = null;
       client.close();
     }
   }
 
-  Future<List<Tool>> _discover(
-      http.Client client, Uri uri, String token) async {
+  Future<T> _initialize<T>(http.Client client, Uri uri, String token,
+      Future<T> Function(_Rpc) action) async {
     final headers = {
       'Content-Type': 'application/json',
       'Accept': 'application/json, text/event-stream',
@@ -114,6 +157,10 @@ class McpClient {
       headers['MCP-Protocol-Version'] = protocol;
       await rpc('notifications/initialized', notify: true);
     }
+    return action(rpc);
+  }
+
+  Future<List<Tool>> _discover(_Rpc rpc) async {
     final out = <Tool>[];
     final cursors = <String>{};
     String? cursor;

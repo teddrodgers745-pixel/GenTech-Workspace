@@ -23,6 +23,7 @@ class Chat {
   final String id;
   String title;
   ChatModel? selectedModel;
+  final Set<String> mcpServerIds;
   DateTime updatedAt;
   final DateTime createdAt;
   final List<ChatMessage> messages;
@@ -34,12 +35,14 @@ class Chat {
   Chat({
     required this.id,
     this.selectedModel,
+    Set<String>? mcpServerIds,
     this.title = 'Новый чат',
     DateTime? updatedAt,
     DateTime? createdAt,
     List<ChatMessage>? messages,
     this.totalCost = 0,
-  })  : updatedAt = updatedAt ?? DateTime.now(),
+  })  : mcpServerIds = {...?mcpServerIds},
+        updatedAt = updatedAt ?? DateTime.now(),
         createdAt = createdAt ?? DateTime.now(),
         messages = messages ?? [];
 
@@ -70,6 +73,7 @@ class Chat {
   Map<String, dynamic> toJson() => {
         'id': id,
         'title': title,
+        if (mcpServerIds.isNotEmpty) 'mcpServerIds': mcpServerIds.toList(),
         if (selectedModel case final model?)
           'selectedModel': {
             'modelId': model.modelId,
@@ -84,6 +88,11 @@ class Chat {
 
   factory Chat.fromJson(Map<String, dynamic> j) => Chat(
         id: j['id'] as String,
+        mcpServerIds: switch (j['mcpServerIds']) {
+          final List ids =>
+            ids.whereType<String>().where((s) => s.isNotEmpty).toSet(),
+          _ => null,
+        },
         selectedModel: _readModel(j['selectedModel']),
         title: (j['title'] as String?) ?? 'Новый чат',
         updatedAt: DateTime.tryParse((j['updatedAt'] as String?) ?? '') ??

@@ -46,6 +46,8 @@ import '../features/composer/modes/image_gen_mode.dart';
 import '../core/models/model_presets.dart';
 import '../core/utils/reasoning_mapper.dart';
 import '../services/chat_service.dart';
+import '../services/chat_connectors.dart';
+import '../features/composer/chat_connectors_sheet.dart';
 import '../services/speech_service.dart';
 import '../services/tts_service.dart';
 import '../theme.dart';
@@ -536,6 +538,18 @@ class ChatScreenState extends State<ChatScreen> {
   }
 
   // ---------- вложения ----------
+
+  Future<void> _showAddMenu() async {
+    if (_streaming || _preparing) return;
+    final attach = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => const ChatConnectorsSheet(),
+    );
+    if (mounted && attach == true) await _attach();
+  }
 
   Future<void> _attach() async {
     if (_streaming) return;
@@ -1081,18 +1095,19 @@ class ChatScreenState extends State<ChatScreen> {
     mediaJobs.cancel(store.current);
   }
 
-  Future<List<Tool>> _activeTools() async {
-    try {
-      final pr = presetForModel(store.model);
-      if (pr == null || pr.enabledToolIds.isEmpty) return const <Tool>[];
-      final all = await storage.getTools();
-      return [
-        for (final t in all)
-          if (!t.isMcp && pr.enabledToolIds.contains(t.id)) t,
-      ];
-    } catch (_) {
-      return const <Tool>[];
-    }
+  Future<({List<Tool> manual, ChatConnectors connectors})> _activeTools(Chat chat) async {
+    final ids = presetForModel(store.model)?.enabledToolIds ?? const <String>[];
+    final all = await storage.getTools();
+    final manual = [for(final t in all) if (!t.isMcp && ids.contains(t.id)) t];
+    final connectors = await ChatConnectors.load(
+      storage: storage,
+      selected: settings.mcpEnabled ? {...chat.mcpServerIds} : {},
+      allowed: (id) => mounted && settings.mcpEnabled && store.current == chat &&
+          chat.mcpServerIds.contains(id),
+      storedTools: all,
+      reservedNames: manual.map((t) => t.name),
+    );
+    return (manual: manual, connectors: connectors);
   }
 
   Future<void> _runCompletion(Chat chat, {dynamic userApiContent}) async {
@@ -1128,12 +1143,12 @@ class ChatScreenState extends State<ChatScreen> {
 
     ChatMessage? toolMsg;
     GenError? genError;
-    Map<String, dynamic>? lastUsage;
+    final roundUsage = <Map<String,dynamic>>[];
     final sources = <String>[];
     // Paced chunks are the only source of displayed text. Listening to
     // pacer.displayed as well would append the same characters twice.
     try {
-      final tools = await _activeTools();
+      final tools = await _activeTools(chat);
       await for (final ch in _chatService.sendMessage(
         baseUrl: cfg.baseUrl,
         apiKey: cfg.apiKey,
@@ -1142,7 +1157,13 @@ class ChatScreenState extends State<ChatScreen> {
         stream: cfg.stream,
         temperature: cfg.temperature,
         reasoningEffort: reasoningEffort,
-        tools: tools,
+        tools: tools.manual,
+        connectors: tools.connectors,
+        confirmTool: (prompt) async {
+          if (!mounted || store.current != chat || !isChatTopmost) return false;
+          final approved = await confirmChatTool(context, prompt, cfg.model);
+          return approved && mounted && store.current == chat;
+        },
       )) {
         if (ch.toolName != null) {
           if (ch.toolStatus == toolStatusRunning) {
@@ -1153,7 +1174,7 @@ class ChatScreenState extends State<ChatScreen> {
               toolArgs: ch.toolArgs ?? '',
               toolStatus: toolStatusRunning,
             );
-            chat.messages.add(toolMsg);
+            chat.messages.insert(chat.messages.indexOf(reply), toolMsg);
           } else if (toolMsg != null) {
             toolMsg
               ..toolResult = ch.toolResult ?? ''
@@ -1164,7 +1185,7 @@ class ChatScreenState extends State<ChatScreen> {
         }
         reply.content += ch.content;
         reply.reasoning += ch.reasoning;
-        if (ch.usage != null) lastUsage = ch.usage;
+        if (ch.usage != null) roundUsage.add(ch.usage!);
         for (final s in ch.sources) {
           if (!sources.contains(s)) sources.add(s);
         }
@@ -1184,28 +1205,21 @@ class ChatScreenState extends State<ChatScreen> {
     } else if (reply.content.isEmpty && reply.reasoning.isEmpty) {
       chat.messages.remove(reply);
     }
-    if (err == null && chat.messages.contains(reply)) {
-      final usage = MessageCost.fromUsage(lastUsage);
-      // The persisted chat total and the display formatter use RUB.
-      final host = Uri.tryParse(cfg.baseUrl)?.host;
-      final currency = lastUsage?['currency'] == null && (host == 'routerai.ru' || host == 'polza.ai')
-          ? 'RUB' : usage?.currency.toUpperCase();
-      final rate = CurrencyFormat.rubRates[currency];
-      final usageCost = usage == null ? null : MessageCost(
-        currency: 'RUB',
-        cost: usage.cost * (rate ?? 0),
-        priceKnown: usage.priceKnown && rate != null,
-        promptTokens: usage.promptTokens, completionTokens: usage.completionTokens,
+    // A denied tool request can still have a billed model round.
+    final usageOwner = chat.messages.contains(reply) ? reply : toolMsg;
+    if (usageOwner != null) {
+      final usageCost = MessageCost.sumInRub(
+        roundUsage, Uri.tryParse(cfg.baseUrl)?.host,
       );
       if (usageCost != null) {
-        reply.parts.add(TextPart(
+        usageOwner.parts.add(TextPart(
           '',
           cost: usageCost,
           sources: List<String>.of(sources),
         ));
         chat.totalCost += usageCost.cost;
       } else if (sources.isNotEmpty) {
-        reply.parts.add(TextPart('', sources: List<String>.of(sources)));
+        usageOwner.parts.add(TextPart('', sources: List<String>.of(sources)));
       }
     }
     if (err == null &&
@@ -1317,7 +1331,7 @@ class ChatScreenState extends State<ChatScreen> {
                       reasoningLevel: effectiveLevel.index,
                       onCycleReasoning: _cycleReasoning,
                       onToggleMic: _toggleMic,
-                      onAttach: _attach,
+                      onAttach: _showAddMenu,
                       onSend: _send,
                       onStop: _stop,
                       onStartLive: () {

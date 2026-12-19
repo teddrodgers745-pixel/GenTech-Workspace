@@ -43,6 +43,9 @@ class McpRegistry extends ChangeNotifier {
         tool.name.startsWith(_prefix(other)));
   }
 
+  int available(McpServer server) =>
+      _tools.where((t) => t.mcpServerId == server.id && t.callableMcp).length;
+
   List<String> names(McpServer server) => [
         for (final t in _tools)
           if (_belongs(t, server)) t.name.replaceFirst(_prefix(server), ''),
@@ -153,6 +156,7 @@ class McpRegistry extends ChangeNotifier {
           tools.add(Tool(
             id: ids[name] ?? newId(),
             mcpServerId: server.id,
+            mcpRemoteName: remote.name,
             name: name,
             description: remote.description,
             parametersSchema: remote.parametersSchema,

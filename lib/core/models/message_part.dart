@@ -94,6 +94,27 @@ class MessageCost {
     );
   }
 
+  /// One assistant message can involve several billed completion requests.
+  static MessageCost? sumInRub(Iterable<Map<String, dynamic>> rounds, String? host) {
+    var total = 0.0;
+    var prompt = 0, completion = 0;
+    var known = true, found = false;
+    for (final data in rounds) {
+      final usage = fromUsage(data);
+      if (usage == null) continue;
+      found = true;
+      final currency = data['currency'] == null && (host == 'routerai.ru' || host == 'polza.ai')
+          ? 'RUB' : usage.currency.toUpperCase();
+      final rate = CurrencyFormat.rubRates[currency];
+      total += usage.cost * (rate ?? 0);
+      known = known && usage.priceKnown && rate != null;
+      prompt += usage.promptTokens;
+      completion += usage.completionTokens;
+    }
+    return found ? MessageCost(currency:'RUB',cost:total,priceKnown:known,
+      promptTokens:prompt,completionTokens:completion) : null;
+  }
+
   static double? _num(Object? v) {
     if (v is num) return v.toDouble();
     if (v is String) return double.tryParse(v.trim().replaceAll(',', '.'));

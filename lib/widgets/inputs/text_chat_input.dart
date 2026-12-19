@@ -16,7 +16,7 @@ import '../../screens/settings_screen.dart';
 import '../../theme.dart';
 
 /// Панель текстового ввода чата: капсула с полем сообщения,
-/// капсулами мышления и поиска, микрофоном, скрепкой и кнопкой отправки.
+/// капсулами мышления и поиска, микрофоном, меню вложений и кнопкой отправки.
 class TextChatInput extends StatefulWidget {
   final TextModelConfig config;
 
@@ -324,7 +324,7 @@ class _TextChatInputState extends State<TextChatInput> {
                           _searchCapsule(p),
                         ],
                       ),
-                      // ПРАВАЯ ГРУППА: [Скрепка] -> [Микрофон] -> [Отправить]
+                      // ПРАВАЯ ГРУППА: [Файлы и коннекторы] -> [Микрофон] -> [Отправить]
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -353,7 +353,7 @@ class _TextChatInputState extends State<TextChatInput> {
 
   Widget _attachButton(Palette p) {
     return IconButton(
-      tooltip: 'Прикрепить файл',
+      tooltip: 'Файлы и коннекторы',
       padding: EdgeInsets.zero,
       constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
       style: IconButton.styleFrom(
@@ -361,7 +361,13 @@ class _TextChatInputState extends State<TextChatInput> {
       ),
       visualDensity: VisualDensity.compact,
       iconSize: 24,
-      icon: Icon(Icons.attach_file, size: 24, color: p.muted),
+      icon: Badge.count(
+        count: store.connectors.length,
+        isLabelVisible: settings.mcpEnabled && store.connectors.isNotEmpty,
+        backgroundColor: p.accent,
+        textColor: p.onAccent,
+        child: Icon(Icons.add_rounded, size: 26, color: p.text),
+      ),
       onPressed: widget.streaming ? null : widget.onAttach,
     );
   }

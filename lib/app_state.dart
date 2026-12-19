@@ -595,6 +595,19 @@ class ChatStore extends ChangeNotifier {
   final List<Chat> chats = [];
   Chat? current;
   ChatModel? _draftModel;
+  final _draftConnectors = <String>{};
+  Set<String> get connectors => Set.unmodifiable(current?.mcpServerIds ?? _draftConnectors);
+
+  Future<void> setConnector(String id, bool enabled) async {
+    final ids = current?.mcpServerIds ?? _draftConnectors;
+    if (enabled) {
+      ids.add(id);
+    } else {
+      ids.remove(id);
+    }
+    notifyListeners();
+    if (current != null) await save();
+  }
 
   ChatModel get model => current?.selectedModel ?? _draftModel ?? defaultChatModel;
 
@@ -637,6 +650,7 @@ class ChatStore extends ChangeNotifier {
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();
     _draftModel = null;
+    _draftConnectors.clear();
     final snapshot = ChatHistory.read(p);
     _history = snapshot.history;
     chats
@@ -658,8 +672,9 @@ class ChatStore extends ChangeNotifier {
   Chat createChat() {
     final selection = _draftModel ?? defaultChatModel;
     _draftModel = null;
-    final c = Chat(id: newId(),
+    final c = Chat(id: newId(), mcpServerIds: _draftConnectors,
         selectedModel: selection.modelId.isEmpty ? null : selection);
+    _draftConnectors.clear();
     chats.insert(0, c);
     current = c;
     notifyListeners();
@@ -668,6 +683,7 @@ class ChatStore extends ChangeNotifier {
 
   void open(Chat c) {
     _draftModel = null;
+    _draftConnectors.clear();
     pinModel(c);
     current = c;
     notifyListeners();
@@ -676,6 +692,7 @@ class ChatStore extends ChangeNotifier {
 
   void startNew() {
     _draftModel = null;
+    _draftConnectors.clear();
     current = null;
     notifyListeners();
     save();

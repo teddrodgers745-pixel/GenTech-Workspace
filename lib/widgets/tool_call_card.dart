@@ -48,7 +48,9 @@ class _ToolCallCardState extends State<ToolCallCard> {
         final m = widget.message;
         final running = m.toolStatus == toolStatusRunning;
         final failed = m.toolStatus == toolStatusError;
-        final statusText = running
+        final statusText = m.toolStatus == toolStatusCancelled
+            ? 'Отменено'
+            : running
             ? 'Выполняется…'
             : failed
                 ? 'Ошибка'

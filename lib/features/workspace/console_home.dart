@@ -1,5 +1,4 @@
 // Copyright (c) 2026 Minkail. All rights reserved.
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../app_state.dart';
 import '../../models.dart';
@@ -50,31 +49,25 @@ class ConsoleHome extends StatelessWidget {
                   .titleLarge
                   ?.copyWith(color: p.text),
               titleSpacing: 0,
-              title: Row(children: [
-                SizedBox(
-                    width: 34,
-                    height: 44,
-                    child: CustomPaint(painter: ConsoleHelixPainter(p.accent))),
-                const SizedBox(width: 10),
-                const Flexible(
-                    child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('GenTech',
-                                style: TextStyle(
-                                    fontSize: 19,
-                                    height: 1.1,
-                                    fontWeight: FontWeight.w700)),
-                            Text('Workspace',
-                                style: TextStyle(
-                                    fontSize: 18,
-                                    height: 1.1,
-                                    fontWeight: FontWeight.w500)),
-                          ],
-                        ))),
-              ]),
+              centerTitle: false,
+              title: const FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('GenTech',
+                        style: TextStyle(
+                            fontSize: 19,
+                            height: 1.1,
+                            fontWeight: FontWeight.w700)),
+                    Text('Workspace',
+                        style: TextStyle(
+                            fontSize: 18,
+                            height: 1.1,
+                            fontWeight: FontWeight.w500)),
+                  ],
+                ),
+              ),
               actions: [
                 IconButton(
                     tooltip: 'Новый чат',
@@ -406,47 +399,4 @@ class ConsoleHome extends StatelessWidget {
                         foregroundColor: p.onAccent,
                         minimumSize: const Size(44, 44))))
           ])));
-}
-
-/// Decorative vector logo, no network assets needed.
-class ConsoleHelixPainter extends CustomPainter {
-  final Color color;
-  const ConsoleHelixPainter(this.color);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final line = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = math.max(1.5, size.width * 0.08)
-      ..strokeCap = StrokeCap.round;
-    final cross = Paint()
-      ..color = color.withValues(alpha: 0.65)
-      ..strokeWidth = line.strokeWidth * 0.6;
-    double x(double t, double phase) =>
-        size.width *
-        (0.5 + 0.38 * math.cos(t * math.pi * 1.25 + phase - math.pi / 8));
-    for (final phase in [0.0, math.pi]) {
-      final path = Path();
-      for (var i = 0; i <= 64; i++) {
-        final t = i / 64;
-        final y = size.height * (0.05 + 0.9 * t);
-        if (i == 0) {
-          path.moveTo(x(t, phase), y);
-        } else {
-          path.lineTo(x(t, phase), y);
-        }
-      }
-      canvas.drawPath(path, line);
-    }
-    for (var i = 1; i < 8; i++) {
-      final t = i / 8;
-      final y = size.height * (0.05 + 0.9 * t);
-      canvas.drawLine(Offset(x(t, 0), y), Offset(x(t, math.pi), y), cross);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant ConsoleHelixPainter oldDelegate) =>
-      oldDelegate.color != color;
 }

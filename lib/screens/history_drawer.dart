@@ -26,78 +26,74 @@ class HistoryDrawer extends StatelessWidget {
           builder: (context, _) {
             final p = settings.palette;
             final links = WorkspaceLinks.maybeOf(context);
-            return Column(
+            Widget section(IconData icon, String label, VoidCallback? action) {
+              return ListTile(
+                minTileHeight: 56,
+                leading: Icon(icon,
+                    size: 26, color: action == null ? p.muted : p.accent),
+                title: Text(label,
+                    style: const TextStyle(
+                        fontSize: 17, fontWeight: FontWeight.w600)),
+                enabled: action != null,
+                onTap: action,
+              );
+            }
+
+            final sections = Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
                 if (links != null)
-                  ListTile(
-                    dense: true,
-                    leading: Icon(Icons.home_outlined, color: p.accent),
-                    title: const Text('Главная'),
-                    onTap: () {
-                      Navigator.pop(context);
-                      links.openHome();
-                    },
-                  ),
-                ListTile(
-                  dense: true,
-                  leading: Icon(Icons.add_comment_outlined, color: p.accent),
-                  title: const Text('Новый чат'),
-                  enabled: enabled,
-                  onTap: () {
+                  section(Icons.home_outlined, 'Главная', () {
                     Navigator.pop(context);
-                    onChat(null);
-                  },
-                ),
-                ListTile(
-                  dense: true,
-                  leading: Icon(Icons.photo_library_outlined, color: p.accent),
-                  title: const Text('Галерея'),
-                  onTap: () {
-                    final nav = Navigator.of(context);
-                    nav.pop();
-                    if (links != null) {
-                      links.openGallery();
-                      return;
-                    }
-                    nav.push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const ArtifactsGalleryScreen(),
-                      ),
-                    );
-                  },
-                ),
-                ListTile(
-                  dense: true,
-                  leading: Icon(Icons.build_outlined, color: p.accent),
-                  title: const Text('Инструменты'),
-                  onTap: () {
-                    final nav = Navigator.of(context);
-                    nav.pop();
-                    nav.push(MaterialPageRoute<void>(
-                      builder: (_) => const ToolsScreen(),
-                    ));
-                  },
-                ),
+                    links.openHome();
+                  }),
+                section(
+                    Icons.add_comment_outlined,
+                    'Новый чат',
+                    enabled
+                        ? () {
+                            Navigator.pop(context);
+                            onChat(null);
+                          }
+                        : null),
+                section(Icons.photo_library_outlined, 'Галерея', () {
+                  final nav = Navigator.of(context);
+                  nav.pop();
+                  if (links != null) {
+                    links.openGallery();
+                    return;
+                  }
+                  nav.push(MaterialPageRoute<void>(
+                    builder: (_) => const ArtifactsGalleryScreen(),
+                  ));
+                }),
+                section(Icons.build_outlined, 'Инструменты', () {
+                  final nav = Navigator.of(context);
+                  nav.pop();
+                  nav.push(MaterialPageRoute<void>(
+                    builder: (_) => const ToolsScreen(),
+                  ));
+                }),
                 const Divider(height: 1),
                 const Padding(
-                  padding: EdgeInsets.fromLTRB(14, 14, 14, 4),
+                  padding: EdgeInsets.fromLTRB(16, 14, 16, 4),
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: Text('Чаты',
                         style: TextStyle(
-                            fontSize: 18, fontWeight: FontWeight.w700)),
+                            fontSize: 19, fontWeight: FontWeight.w700)),
                   ),
                 ),
-                Expanded(
-                    child: ChatHistoryList(
-                  enabled: enabled,
-                  compact: true,
-                  onOpen: (chat) {
-                    Navigator.pop(context);
-                    onChat(chat);
-                  },
-                )),
               ],
+            );
+            return ChatHistoryList(
+              header: sections,
+              enabled: enabled,
+              compact: true,
+              onOpen: (chat) {
+                Navigator.pop(context);
+                onChat(chat);
+              },
             );
           },
         ),
@@ -112,11 +108,13 @@ class ChatHistoryList extends StatefulWidget {
     required this.onOpen,
     this.enabled = true,
     this.compact = false,
+    this.header,
   });
 
   final ValueChanged<Chat> onOpen;
   final bool enabled;
   final bool compact;
+  final Widget? header;
 
   @override
   State<ChatHistoryList> createState() => _ChatHistoryListState();
@@ -189,101 +187,114 @@ class _ChatHistoryListState extends State<ChatHistoryList> {
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: Listenable.merge([settings, store]),
         builder: (context, _) {
-          if (store.chats.isEmpty)
-            return const Center(child: Text('Пока нет диалогов'));
           final p = settings.palette;
           final chats = store.chats
               .where((c) => c.title.toLowerCase().contains(_query))
               .toList();
           final inset = widget.compact ? 10.0 : 16.0;
-          return Column(children: [
-            Padding(
-              padding: EdgeInsets.fromLTRB(inset, 8, inset, 12),
-              child: TextField(
-                decoration: const InputDecoration(
-                  hintText: 'Поиск по названию',
-                  prefixIcon: Icon(Icons.search_rounded),
-                  isDense: true,
+          final header = Column(mainAxisSize: MainAxisSize.min, children: [
+            if (widget.header != null) widget.header!,
+            if (store.chats.isNotEmpty)
+              Padding(
+                padding: EdgeInsets.fromLTRB(inset, 8, inset, 12),
+                child: TextField(
+                  decoration: const InputDecoration(
+                    hintText: 'Поиск по названию',
+                    prefixIcon: Icon(Icons.search_rounded),
+                    isDense: true,
+                  ),
+                  onChanged: (value) =>
+                      setState(() => _query = value.trim().toLowerCase()),
                 ),
-                onChanged: (value) =>
-                    setState(() => _query = value.trim().toLowerCase()),
               ),
-            ),
-            Expanded(
-                child: chats.isEmpty
-                    ? const Center(child: Text('Диалоги не найдены'))
-                    : ListView.separated(
-                        keyboardDismissBehavior:
-                            ScrollViewKeyboardDismissBehavior.onDrag,
-                        padding: EdgeInsets.fromLTRB(
-                            inset, 0, inset, widget.compact ? 12 : 88),
-                        itemCount: chats.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: 8),
-                        itemBuilder: (context, index) {
-                          final chat = chats[index];
-                          final price = chat.hasPrice
-                              ? '≈ ${CurrencyFormat.format(chat.totalCost, settings.currency)}'
-                              : '—';
-                          final tokens = chat.totalTokens;
-                          final dateAndPrice = [
-                            _fmt(chat.updatedAt),
-                            if (settings.showCost) price,
-                          ].join(' · ');
-                          final usage = [
-                            '${chat.messageCount} сообщ.',
-                            '${tokens == 0 ? '—' : tokens} ток.',
-                          ].join(' · ');
-                          final details = [dateAndPrice, usage]
-                              .join(widget.compact ? '\n' : ' · ');
-                          return Dismissible(
-                            key: ValueKey(chat.id),
-                            direction: widget.enabled
-                                ? DismissDirection.endToStart
-                                : DismissDirection.none,
-                            background: Container(
-                              alignment: Alignment.centerRight,
-                              padding: const EdgeInsets.only(right: 20),
-                              child: Icon(Icons.delete_outline, color: p.error),
-                            ),
-                            confirmDismiss: (_) async {
-                              await _edit(chat, _Action.delete);
-                              return false;
-                            },
-                            child: Card(
-                              color: store.current == chat ? p.userBg : p.card,
-                              child: ListTile(
-                                contentPadding:
-                                    const EdgeInsets.only(left: 14, right: 2),
-                                title: Text(chat.title,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.w600)),
-                                subtitle: Text(details,
-                                    style: TextStyle(
-                                        color: p.muted, fontSize: 12)),
-                                onTap: widget.enabled
-                                    ? () => widget.onOpen(chat)
-                                    : null,
-                                trailing: PopupMenuButton<_Action>(
-                                  tooltip: 'Действия с чатом',
-                                  enabled: widget.enabled,
-                                  onSelected: (action) => _edit(chat, action),
-                                  itemBuilder: (_) => const [
-                                    PopupMenuItem(
-                                        value: _Action.rename,
-                                        child: Text('Переименовать')),
-                                    PopupMenuItem(
-                                        value: _Action.delete,
-                                        child: Text('Удалить')),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          );
-                        },
-                      )),
           ]);
+          final history = chats.isEmpty
+              ? Center(
+                  child: Text(store.chats.isEmpty
+                      ? 'Пока нет диалогов'
+                      : 'Диалоги не найдены'))
+              : ListView.separated(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: EdgeInsets.fromLTRB(
+                      inset, 0, inset, widget.compact ? 12 : 88),
+                  itemCount: chats.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                  itemBuilder: (context, index) {
+                    final chat = chats[index];
+                    final price = chat.hasPrice
+                        ? '≈ ${CurrencyFormat.format(chat.totalCost, settings.currency)}'
+                        : '—';
+                    final tokens = chat.totalTokens;
+                    final dateAndPrice = [
+                      _fmt(chat.updatedAt),
+                      if (settings.showCost) price,
+                    ].join(' · ');
+                    final usage = [
+                      '${chat.messageCount} сообщ.',
+                      '${tokens == 0 ? '—' : tokens} ток.',
+                    ].join(' · ');
+                    final details = [dateAndPrice, usage]
+                        .join(widget.compact ? '\n' : ' · ');
+                    return Dismissible(
+                      key: ValueKey(chat.id),
+                      direction: widget.enabled
+                          ? DismissDirection.endToStart
+                          : DismissDirection.none,
+                      background: Container(
+                        alignment: Alignment.centerRight,
+                        padding: const EdgeInsets.only(right: 20),
+                        child: Icon(Icons.delete_outline, color: p.error),
+                      ),
+                      confirmDismiss: (_) async {
+                        await _edit(chat, _Action.delete);
+                        return false;
+                      },
+                      child: Card(
+                        color: store.current == chat ? p.userBg : p.card,
+                        child: ListTile(
+                          contentPadding:
+                              const EdgeInsets.only(left: 14, right: 2),
+                          title: Text(chat.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w600)),
+                          subtitle: Text(details,
+                              style: TextStyle(color: p.muted, fontSize: 12)),
+                          onTap:
+                              widget.enabled ? () => widget.onOpen(chat) : null,
+                          trailing: PopupMenuButton<_Action>(
+                            tooltip: 'Действия с чатом',
+                            enabled: widget.enabled,
+                            onSelected: (action) => _edit(chat, action),
+                            itemBuilder: (_) => const [
+                              PopupMenuItem(
+                                  value: _Action.rename,
+                                  child: Text('Переименовать')),
+                              PopupMenuItem(
+                                  value: _Action.delete,
+                                  child: Text('Удалить')),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                );
+          return LayoutBuilder(builder: (context, constraints) {
+            // Keep the search field with the menu when height is limited.
+            final largeText = MediaQuery.textScalerOf(context).scale(17) > 25;
+            if (widget.header != null &&
+                (constraints.maxHeight < 460 || largeText)) {
+              return NestedScrollView(
+                headerSliverBuilder: (_, __) =>
+                    [SliverToBoxAdapter(child: header)],
+                body: history,
+              );
+            }
+            return Column(children: [header, Expanded(child: history)]);
+          });
         },
       );
 }

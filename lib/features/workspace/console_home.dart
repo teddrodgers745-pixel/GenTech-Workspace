@@ -77,6 +77,10 @@ class ConsoleHome extends StatelessWidget {
               ]),
               actions: [
                 IconButton(
+                    tooltip: 'Новый чат',
+                    onPressed: onNewChat,
+                    icon: const Icon(Icons.add_comment_outlined)),
+                IconButton(
                     tooltip: 'Открыть настройки',
                     onPressed: onSettings,
                     icon: const Icon(Icons.settings_outlined)),

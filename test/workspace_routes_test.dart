@@ -49,6 +49,45 @@ void main() {
     expect(find.byType(SettingsScreen), findsOneWidget);
   });
 
+  testWidgets('New chat works from both app bars and the swipe menu',
+      (t) async {
+    await start(t);
+    await t.binding.setSurfaceSize(const Size(320, 700));
+    final shortcut = find.byTooltip('Новый чат');
+    await tap(t, shortcut);
+    expect(store.current, isNull);
+    expect(find.byKey(const Key('chat-settings')), findsOneWidget);
+    await t.dragFrom(const Offset(2, 200), const Offset(290, 0));
+    await t.pumpAndSettle();
+    final drawer = find.byType(Drawer);
+    for (final label in ['Главная', 'Новый чат', 'Галерея', 'Инструменты']) {
+      final tile = find.descendant(
+          of: drawer, matching: find.widgetWithText(ListTile, label));
+      expect(t.getSize(tile).height, greaterThanOrEqualTo(56));
+    }
+    await tap(t, find.widgetWithText(ListTile, 'План'));
+    expect(store.current?.id, 'one');
+    await tap(t, shortcut);
+    expect(store.current, isNull);
+    expect(store.chats.single.title, 'План');
+    await tap(t, find.byIcon(Icons.menu));
+    await tap(t, find.widgetWithText(ListTile, 'Новый чат'));
+    expect(find.byType(Drawer), findsNothing);
+    expect(store.chats, hasLength(1));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('Drawer history is reachable on short landscape screens',
+      (t) async {
+    await start(t);
+    await t.binding.setSurfaceSize(const Size(700, 320));
+    await tap(t, find.byIcon(Icons.menu));
+    await t.drag(find.text('Галерея'), const Offset(0, -180));
+    await t.pumpAndSettle();
+    await tap(t, find.widgetWithText(ListTile, 'План').hitTestable());
+    expect(store.current?.id, 'one');
+  });
+
   testWidgets('Tools replace MCP in both drawers and preserve drafts',
       (t) async {
     await start(t);

@@ -1288,6 +1288,11 @@ class ChatScreenState extends State<ChatScreen> {
               ),
             ),
             actions: [
+              IconButton(
+                tooltip: 'Новый чат',
+                onPressed: workspaceBusy ? null : () => openFromWorkspace(null, ''),
+                icon: const Icon(Icons.add_comment_outlined),
+              ),
               const ThemeToggleAction(),
               IconButton(
                 key: const Key('chat-settings'),

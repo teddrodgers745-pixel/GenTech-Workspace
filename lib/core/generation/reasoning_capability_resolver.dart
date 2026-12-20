@@ -5,7 +5,6 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
-import '../../app_state.dart' show settings;
 import '../models/model_id_normalizer.dart';
 import '../models/reasoning_capability.dart';
 import '../storage.dart';
@@ -14,8 +13,7 @@ import '../storage.dart';
 /// OpenRouter.
 ///
 /// [syncCapabilities] запрашивает публичный GET
-/// `https://openrouter.ai/api/v1/models` (эндпоинт не требует токена;
-/// если ключ задан в настройках — отправляется заголовком Authorization)
+/// `https://openrouter.ai/api/v1/models` без передачи ключей
 /// и для каждой модели, у которой в ответе есть
 /// `reasoning.supported_efforts`, сохраняет [ReasoningCapability]
 /// в локальный кэш (SharedPreferences, строка JSON).
@@ -98,8 +96,6 @@ abstract final class ReasoningCapabilityResolver {
     try {
       await loadCache();
       final headers = <String, String>{'Accept': 'application/json'};
-      final key = settings.apiKey.trim();
-      if (key.isNotEmpty) headers['Authorization'] = 'Bearer $key';
       final resp = await client
           .get(Uri.parse(_endpoint), headers: headers)
           .timeout(_timeout);

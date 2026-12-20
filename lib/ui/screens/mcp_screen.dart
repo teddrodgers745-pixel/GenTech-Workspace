@@ -9,6 +9,7 @@ import '../../models/mcp_server.dart';
 import '../../services/mcp_client.dart';
 import '../../theme.dart';
 import '../../widgets/theme_toggle_action.dart';
+import '../../widgets/connector_access.dart';
 import 'connectors_screen.dart';
 
 /// Advanced management for both manually added and catalog servers.
@@ -185,7 +186,7 @@ class _McpScreenState extends State<McpScreen> {
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Использовать MCP-серверы'),
                     subtitle: Text(
-                      'Разрешить загрузку инструментов с серверов и из каталога коннекторов',
+                      'Разрешить подключение серверов и вызов их инструментов в чатах',
                       style: TextStyle(color: p.muted, fontSize: 12),
                     ),
                     value: settings.mcpEnabled,
@@ -300,6 +301,7 @@ class _McpScreenState extends State<McpScreen> {
             ),
             onTap: _registry.busy ? null : () => _openDialog(existing: s),
           ),
+          Padding(padding:const EdgeInsets.symmetric(horizontal:16),child:ConnectorAccess(_registry,s)),
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
             child: Align(

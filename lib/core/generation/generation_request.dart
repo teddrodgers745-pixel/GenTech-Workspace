@@ -30,6 +30,21 @@ class GenerationRequest {
   /// Инструменты, разрешённые модели (function calling).
   final List<Tool> tools;
 
+  /// Ephemeral data URIs, never copied into history or persisted job parameters.
+  final List<String> referenceImages;
+
+  List<Map<String, dynamic>> get inputReferences => [
+        for (final url in referenceImages)
+          {
+            'type': 'image_url',
+            'image_url': {'url': url}
+          },
+      ];
+
+  List<Map<String, String>> get polzaImages => [
+        for (final url in referenceImages) {'type': 'base64', 'data': url},
+      ];
+
   /// Предварительная оценка стоимости запроса в USD (для Artifact.cost);
   /// null — оценить не удалось.
   final double? estimatedUsd;
@@ -54,6 +69,7 @@ class GenerationRequest {
     this.temperature,
     this.reasoningEffort,
     this.tools = const <Tool>[],
+    this.referenceImages = const [],
     this.estimatedUsd,
     this.parameters = const <String, dynamic>{},
     this.routeHint,

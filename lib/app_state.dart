@@ -531,6 +531,7 @@ class AppSettings extends ChangeNotifier {
   void setSearchToolModel(String v) {
     searchToolModel = v;
     _persist();
+    notifyListeners();
   }
 
   void setWebSearchSupported(bool v) {
@@ -595,18 +596,18 @@ class ChatStore extends ChangeNotifier {
   final List<Chat> chats = [];
   Chat? current;
   ChatModel? _draftModel;
-  final _draftConnectors = <String>{};
-  Set<String> get connectors => Set.unmodifiable(current?.mcpServerIds ?? _draftConnectors);
+  bool _draftSearch = false;
+  bool get searchEnabled => current?.searchEnabled ?? _draftSearch;
 
-  Future<void> setConnector(String id, bool enabled) async {
-    final ids = current?.mcpServerIds ?? _draftConnectors;
-    if (enabled) {
-      ids.add(id);
+  Future<void> setSearchEnabled(bool enabled) async {
+    final chat = current;
+    if (chat == null) {
+      _draftSearch = enabled;
     } else {
-      ids.remove(id);
+      chat.searchEnabled = enabled;
     }
     notifyListeners();
-    if (current != null) await save();
+    if (chat != null) await save();
   }
 
   ChatModel get model => current?.selectedModel ?? _draftModel ?? defaultChatModel;
@@ -650,7 +651,7 @@ class ChatStore extends ChangeNotifier {
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();
     _draftModel = null;
-    _draftConnectors.clear();
+    _draftSearch = false;
     final snapshot = ChatHistory.read(p);
     _history = snapshot.history;
     chats
@@ -672,9 +673,9 @@ class ChatStore extends ChangeNotifier {
   Chat createChat() {
     final selection = _draftModel ?? defaultChatModel;
     _draftModel = null;
-    final c = Chat(id: newId(), mcpServerIds: _draftConnectors,
+    final c = Chat(id: newId(), searchEnabled: _draftSearch,
         selectedModel: selection.modelId.isEmpty ? null : selection);
-    _draftConnectors.clear();
+    _draftSearch = false;
     chats.insert(0, c);
     current = c;
     notifyListeners();
@@ -683,7 +684,7 @@ class ChatStore extends ChangeNotifier {
 
   void open(Chat c) {
     _draftModel = null;
-    _draftConnectors.clear();
+    _draftSearch = false;
     pinModel(c);
     current = c;
     notifyListeners();
@@ -692,7 +693,7 @@ class ChatStore extends ChangeNotifier {
 
   void startNew() {
     _draftModel = null;
-    _draftConnectors.clear();
+    _draftSearch = false;
     current = null;
     notifyListeners();
     save();

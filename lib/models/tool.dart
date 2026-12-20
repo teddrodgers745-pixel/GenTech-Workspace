@@ -16,9 +16,13 @@ class Tool {
 
   final String id;
   final String? mcpServerId;
+  final bool mcpReadOnly;
+  final bool mcpUnsafe;
+  bool mcpRemembered;
   // Exact wire name, distinct from the sanitized alias exposed to the LLM.
   final String? mcpRemoteName;
-  bool get callableMcp => (mcpServerId?.isNotEmpty ?? false) &&
+  bool get callableMcp =>
+      (mcpServerId?.isNotEmpty ?? false) &&
       (mcpRemoteName?.isNotEmpty ?? false);
   String name;
   String description;
@@ -45,6 +49,9 @@ class Tool {
   Tool({
     required this.id,
     this.mcpServerId,
+    this.mcpReadOnly = false,
+    this.mcpUnsafe = false,
+    this.mcpRemembered = false,
     this.mcpRemoteName,
     required this.name,
     this.description = '',
@@ -62,7 +69,8 @@ class Tool {
   bool get isModel => type == typeModel;
 
   // Discovery records have no HTTP endpoint. Older versions only added a prefix.
-  bool get isMcp => mcpServerId != null ||
+  bool get isMcp =>
+      mcpServerId != null ||
       (!isModel && endpoint.isEmpty && name.startsWith('mcp_'));
 
   /// Человекочитаемая подпись типа.
@@ -71,6 +79,9 @@ class Tool {
   Map<String, dynamic> toJson() => {
         'id': id,
         if (mcpRemoteName != null) 'mcpRemoteName': mcpRemoteName,
+        if (mcpReadOnly) 'mcpReadOnly': true,
+        if (mcpUnsafe) 'mcpUnsafe': true,
+        if (mcpRemembered) 'mcpRemembered': true,
         if (mcpServerId != null) 'mcpServerId': mcpServerId,
         'name': name,
         'description': description,
@@ -90,6 +101,9 @@ class Tool {
     final rawApi = ((j['apiType'] as String?) ?? apiChat).trim();
     return Tool(
       mcpRemoteName: j['mcpRemoteName'] as String?,
+      mcpReadOnly: j['mcpReadOnly'] == true,
+      mcpUnsafe: j['mcpUnsafe'] == true,
+      mcpRemembered: j['mcpRemembered'] == true,
       mcpServerId: j['mcpServerId'] as String?,
       id: (j['id'] as String?) ?? '',
       name: (j['name'] as String?) ?? 'Инструмент',

@@ -25,7 +25,7 @@ import 'modes/image_gen_mode.dart';
 ///  - Video / Image -> композитор промпта с интерактивными чипсами
 ///    пропорций, длительности и разрешения из каталога активной модели;
 ///  - Text (и любые остальные по умолчанию) -> полный [TextChatInput]
-///    с капсулами «Мышление», «Поиск», скрепкой, микрофоном и отправкой.
+///    с капсулами «Мышление», «Поиск», скрепкой и отправкой.
 /// Поле ввода никогда не исчезает: у каждой рабочей модели есть панель.
 class AdaptiveChatInputBar extends StatefulWidget {
   final ModelConfig config;
@@ -44,7 +44,6 @@ class AdaptiveChatInputBar extends StatefulWidget {
   final ValueChanged<String>? onQualityChanged;
   final VoidCallback? onCycleReasoning;
   final VoidCallback? onToggleSearch;
-  final VoidCallback? onToggleMic;
   final VoidCallback? onAttach;
   final VoidCallback? onSend;
   final VoidCallback? onStop;
@@ -65,7 +64,6 @@ class AdaptiveChatInputBar extends StatefulWidget {
     this.onQualityChanged,
     this.onCycleReasoning,
     this.onToggleSearch,
-    this.onToggleMic,
     this.onAttach,
     this.onSend,
     this.onStop,
@@ -348,7 +346,6 @@ class _AdaptiveChatInputBarState extends State<AdaptiveChatInputBar> {
       attachmentsBusy: widget.attachmentsBusy,
       onCycleReasoning: widget.onCycleReasoning,
       onToggleSearch: widget.onToggleSearch,
-      onToggleMic: widget.onToggleMic,
       onAttach: widget.onAttach,
       onSend: widget.onSend,
       onStop: widget.onStop,
@@ -407,7 +404,7 @@ class _AdaptiveChatInputBarState extends State<AdaptiveChatInputBar> {
                   ),
                 ],
               ),
-              padding: const EdgeInsets.fromLTRB(10, 6, 10, 4),
+              padding: const EdgeInsets.fromLTRB(10, 4, 10, 3),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -555,7 +552,7 @@ class _AdaptiveChatInputBarState extends State<AdaptiveChatInputBar> {
                       border: InputBorder.none,
                       enabledBorder: InputBorder.none,
                       focusedBorder: InputBorder.none,
-                      contentPadding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                      contentPadding: const EdgeInsets.fromLTRB(12, 3, 12, 4),
                     ),
                     minLines: 1,
                     maxLines: 5,
@@ -575,7 +572,7 @@ class _AdaptiveChatInputBarState extends State<AdaptiveChatInputBar> {
                                           color: p.accent,
                                           fontWeight: FontWeight.w600)))),
                       IconButton(
-                        tooltip: 'Голосовой ввод',
+                        tooltip: 'Прикрепить изображение',
                         padding: EdgeInsets.zero,
                         constraints: const BoxConstraints(
                           minWidth: 34,
@@ -586,8 +583,8 @@ class _AdaptiveChatInputBarState extends State<AdaptiveChatInputBar> {
                         ),
                         visualDensity: VisualDensity.compact,
                         iconSize: 24,
-                        icon: Icon(Icons.mic, size: 24, color: p.muted),
-                        onPressed: widget.streaming ? null : widget.onToggleMic,
+                        icon: Icon(Icons.attach_file, size: 24, color: p.muted),
+                        onPressed: widget.streaming ? null : widget.onAttach,
                       ),
                       const SizedBox(width: 8),
                       IconButton.filled(

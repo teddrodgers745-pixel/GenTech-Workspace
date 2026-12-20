@@ -147,7 +147,7 @@ class McpClient {
     final init = await rpc('initialize', params: {
       'protocolVersion': '2025-06-18',
       'capabilities': {},
-      'clientInfo': {'name': 'GenTech Workspace', 'version': '0.3.4'},
+      'clientInfo': {'name': 'GenTech Workspace', 'version': '0.3.5'},
     });
     final protocol = init['protocolVersion'];
     if (protocol is String) {
@@ -217,8 +217,11 @@ class McpClient {
       final name = ((item['name'] as String?) ?? '').trim();
       if (name.isEmpty) continue;
       final schema = item['inputSchema'];
+      final hints = item['annotations'];
       out.add(Tool(
         id: newId(),
+        mcpReadOnly: hints is Map && hints['readOnlyHint']==true,
+        mcpUnsafe: hints is Map && (hints['destructiveHint']==true || hints['readOnlyHint']==false),
         name: name,
         description: ((item['description'] as String?) ?? '').trim(),
         parametersSchema: schema == null ? '' : jsonEncode(schema),

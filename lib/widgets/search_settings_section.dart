@@ -11,18 +11,7 @@ import '../services/search_probe.dart';
 import '../theme.dart';
 import '../ui/screens/tools_screen.dart';
 
-/// Секция «ПОИСК» на экране настроек: выпадающий список режима поиска
-/// (Выключен / Нативный / Провайдер / Инструмент) и динамическая область
-/// под списком (SearchModeDetailView):
-///  - off — ничего не показывается;
-///  - native — пояснение «настройки не требуются»;
-///  - modelAsTool — кнопка «⚙️ Настроить инструмент поиска»
-///    (переход на экран инструментов) плюс выбор модели-инструмента;
-///  - provider — auto-ping: при выборе режима автоматически выполняется
-///    лёгкий probe-запрос (tools: [{'type': 'web_search'}]); ответ 200 —
-///    зелёный баннер с иконкой обновления, ответ 400 — красный баннер
-///    с кнопкой «Повторить».
-/// Все значения сохраняются в SharedPreferences через [AppSettings].
+/// Режим поиска для капсулы чата. Проверка провайдера запускается вручную.
 class SearchSettingsSection extends StatefulWidget {
   const SearchSettingsSection({super.key});
 
@@ -31,7 +20,7 @@ class SearchSettingsSection extends StatefulWidget {
       _SearchSettingsSectionState();
 }
 
-/// Состояние авто-проверки поддержки веб-поиска (режим «Провайдер»).
+/// Состояние проверки поддержки веб-поиска (режим «Провайдер»).
 enum _ProbeState { idle, checking, supported, unsupported, error }
 
 class _SearchSettingsSectionState extends State<SearchSettingsSection> {
@@ -41,7 +30,7 @@ class _SearchSettingsSectionState extends State<SearchSettingsSection> {
   Timer? _debounce;
   bool _showKey = false;
 
-  /// Состояние авто-проверки поддержки веб-поиска.
+  /// Состояние проверки поддержки веб-поиска.
   _ProbeState _probeState = _ProbeState.idle;
 
   /// Текст проблемы последней проверки (нет подключения, сбой сети);
@@ -66,11 +55,6 @@ class _SearchSettingsSectionState extends State<SearchSettingsSection> {
     _apiKey = TextEditingController(text: settings.customSearchApiKey);
     _toolModel = TextEditingController(text: settings.searchToolModel);
     _loadToolModels();
-    // Auto-ping: режим «Провайдер» уже выбран при открытии настроек —
-    // проверка поддержки запускается автоматически.
-    if (SearchModes.fromId(settings.searchMode) == SearchMode.provider) {
-      unawaited(_runProbe());
-    }
   }
 
   @override
@@ -102,7 +86,6 @@ class _SearchSettingsSectionState extends State<SearchSettingsSection> {
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 500), () {
       settings.setCustomSearchApiKey(_apiKey.text);
-      settings.setSearchToolModel(_toolModel.text);
     });
   }
 
@@ -115,14 +98,10 @@ class _SearchSettingsSectionState extends State<SearchSettingsSection> {
         SearchMode.customApi => 'Свой API',
       };
 
-  /// Auto-ping: лёгкая проверка поддержки серверного веб-поиска
-  /// (POST /chat/completions с tools: [{'type': 'web_search'}]).
-  /// 200 -> «Провайдер поддерживает веб-поиск», 400 -> «не поддерживает».
-  /// Итог сохраняется в настройках — от него зависит добавление
-  /// инструмента web_search в реальные запросы чата.
+  /// Проверка использует тот же формат, что и чат.
   Future<void> _runProbe() async {
     if (_probeState == _ProbeState.checking) return;
-    final cfg = effectiveConfig();
+    final cfg = chatConfig();
     if (cfg.baseUrl.trim().isEmpty ||
         cfg.model.trim().isEmpty ||
         cfg.apiKey.trim().isEmpty) {
@@ -162,19 +141,13 @@ class _SearchSettingsSectionState extends State<SearchSettingsSection> {
     });
   }
 
-  /// Смена режима в выпадающем списке; при выборе «Провайдер»
-  /// автоматически запускается проверка поддержки (auto-ping).
   void _onModeChanged(SearchMode? mode) {
     if (mode == null) return;
     settings.setSearchMode(mode.id);
-    if (mode == SearchMode.provider) {
-      unawaited(_runProbe());
-    } else {
-      setState(() {
-        _probeState = _ProbeState.idle;
-        _probeError = null;
-      });
-    }
+    setState(() {
+      _probeState = _ProbeState.idle;
+      _probeError = null;
+    });
   }
 
   /// Динамическая область под выпадающим списком (SearchModeDetailView).
@@ -184,7 +157,7 @@ class _SearchSettingsSectionState extends State<SearchSettingsSection> {
         return const SizedBox.shrink();
       case SearchMode.native:
         return Text(
-          'Поиск выполняется самой моделью. Настройки не требуются.',
+          'Поиск выполняет сама модель, если она его поддерживает. Включите «Поиск» в нужном чате.',
           style: TextStyle(color: p.muted, fontSize: 13, height: 1.35),
         );
       case SearchMode.provider:
@@ -196,7 +169,7 @@ class _SearchSettingsSectionState extends State<SearchSettingsSection> {
     }
   }
 
-  /// Режим «Провайдер»: auto-ping и баннеры результата.
+  /// Режим «Провайдер»: ручная проверка и её результат.
   Widget _providerDetail(Palette p) {
     switch (_probeState) {
       case _ProbeState.checking:
@@ -224,7 +197,7 @@ class _SearchSettingsSectionState extends State<SearchSettingsSection> {
             children: [
               Expanded(
                 child: Text(
-                  '🟢 Провайдер поддерживает веб-поиск',
+                  'Провайдер принял запрос с поиском',
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
@@ -251,7 +224,7 @@ class _SearchSettingsSectionState extends State<SearchSettingsSection> {
             children: [
               Expanded(
                 child: Text(
-                  '🔴 Текущая модель не поддерживает поиск',
+                  'Провайдер отклонил запрос с поиском',
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
@@ -306,7 +279,10 @@ class _SearchSettingsSectionState extends State<SearchSettingsSection> {
           ),
         );
       case _ProbeState.idle:
-        return const SizedBox.shrink();
+        return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text('Поиск выполняет сервис подключения. Проверочный запрос может быть платным.',style:TextStyle(color:p.muted, fontSize:13)),
+          TextButton(onPressed:_runProbe,child:const Text('Проверить поддержку')),
+        ]);
     }
   }
 
@@ -334,11 +310,16 @@ class _SearchSettingsSectionState extends State<SearchSettingsSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Text(
+          'Выберите модель с доступом к интернету. Пока «Поиск» включён, текст каждого сообщения отправляется ей отдельным запросом. Он может быть платным.',
+          style: TextStyle(color: p.muted, fontSize: 13),
+        ),
+        const SizedBox(height: 10),
         TextField(
           controller: _toolModel,
           autocorrect: false,
           cursorColor: p.accent,
-          onChanged: (_) => _scheduleSave(),
+          onChanged: settings.setSearchToolModel,
           decoration: const InputDecoration(
             labelText: 'Модель-инструмент',
             hintText: 'Идентификатор модели для поиска',

@@ -337,17 +337,12 @@ class ImagesApiExecutor extends GenerationExecutor {
       }
       final mediaBody = <String, dynamic>{
         'model': request.model,
-        'input': ParameterTranslator.toPolzaMediaInput(
-          prompt,
-          translated,
-          isVideo: false,
-        ),
+        'input': {
+          ...ParameterTranslator.toPolzaMediaInput(prompt,translated,isVideo:false),
+          if(request.referenceImages.isNotEmpty) 'images':request.polzaImages,
+        },
         'async': true,
       };
-      // Содержит промпт пользователя; ключ и заголовки не логируются.
-      if (kDebugMode) {
-        debugPrint('[MediaExec] Request body: ${jsonEncode(mediaBody)}');
-      }
       return dio.post<String>(
         '$base/media',
         data: mediaBody,
@@ -358,12 +353,13 @@ class ImagesApiExecutor extends GenerationExecutor {
     if (dialect == ImageApiDialect.openRouterChatImages) {
       return dio.post<String>(
         '$base${ImageDialectResolver.primaryPath(dialect)}',
-        data: _openRouterBody(request.model, prompt, translated),
+        data: _openRouterBody(request, prompt, translated),
         options: Options(headers: headers),
         cancelToken: token,
       );
     }
     final body = _restBody(request.model, prompt, translated);
+    if(request.referenceImages.isNotEmpty) body['input_references']=request.inputReferences;
     final fallback = ImageDialectResolver.fallbackRestPath(dialect);
     final first = await dio.post<String>(
       '$base${ImageDialectResolver.primaryPath(dialect)}',
@@ -401,14 +397,16 @@ class ImagesApiExecutor extends GenerationExecutor {
 
   /// Тело запроса OpenRouter.
   Map<String, dynamic> _openRouterBody(
-    String model,
+    GenerationRequest request,
     String prompt,
     Map<String, dynamic> translated,
   ) {
     final body = <String, dynamic>{
-      'model': model,
+      'model': request.model,
       'messages': <Map<String, dynamic>>[
-        <String, dynamic>{'role': 'user', 'content': prompt},
+        <String, dynamic>{'role': 'user', 'content': request.referenceImages.isEmpty ? prompt : [
+          {'type':'text','text':prompt}, ...request.inputReferences
+        ]},
       ],
       'modalities': <String>['image', 'text'],
     };

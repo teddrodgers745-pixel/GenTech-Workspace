@@ -5,7 +5,6 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
-import '../../app_state.dart' show settings;
 import '../models/model_id_normalizer.dart';
 import '../models/param_spec.dart';
 import '../storage.dart';
@@ -137,8 +136,6 @@ abstract final class GenerationCapabilityResolver {
   ) async {
     try {
       final headers = <String, String>{'Accept': 'application/json'};
-      final key = settings.apiKey.trim();
-      if (key.isNotEmpty) headers['Authorization'] = 'Bearer $key';
       final resp = await client
           .get(Uri.parse(url), headers: headers)
           .timeout(_timeout);

@@ -8,7 +8,6 @@ import 'package:flutter_svg/flutter_svg.dart';
 import '../../app_state.dart';
 import '../../core/models/active_model_capabilities.dart';
 import '../../core/search/search_controller.dart';
-import '../../core/search/search_strategy.dart';
 import '../../core/utils/reasoning_mapper.dart';
 import '../../features/composer/widgets/reasoning_sheet.dart';
 import '../../models/model_config.dart';
@@ -16,7 +15,7 @@ import '../../screens/settings_screen.dart';
 import '../../theme.dart';
 
 /// Панель текстового ввода чата: капсула с полем сообщения,
-/// капсулами мышления и поиска, микрофоном, меню вложений и кнопкой отправки.
+/// капсулами мышления и поиска, вложениями и кнопкой отправки.
 class TextChatInput extends StatefulWidget {
   final TextModelConfig config;
 
@@ -27,7 +26,6 @@ class TextChatInput extends StatefulWidget {
   final int reasoningLevel;
   final VoidCallback? onCycleReasoning;
   final VoidCallback? onToggleSearch;
-  final VoidCallback? onToggleMic;
   final VoidCallback? onAttach;
   final VoidCallback? onSend;
   final VoidCallback? onStop;
@@ -44,7 +42,6 @@ class TextChatInput extends StatefulWidget {
     this.reasoningLevel = 0,
     this.onCycleReasoning,
     this.onToggleSearch,
-    this.onToggleMic,
     this.onAttach,
     this.onSend,
     this.onStop,
@@ -196,45 +193,22 @@ class _TextChatInputState extends State<TextChatInput> {
     );
   }
 
-  /// Тап по капсуле «Поиск». Логика по режиму из настроек
-  /// (settings.searchMode):
-  ///  - off — капсула серая, поиск НЕ включается: SnackBar с подсказкой
-  ///    и кнопкой «Настроить» (переход в экран настроек);
-  ///  - любой другой режим — переключение локального флага текущего
-  ///    чата (ярко-синяя капсула <-> бледно-синяя).
+  SearchPlan get _search => SearchPlan.resolve(
+        baseUrl: chatConfig().baseUrl,
+        model: store.model.modelId,
+        configured: settings.searchMode,
+        toolModel: settings.searchToolModel,
+        enabled: store.searchEnabled,
+        nativeSupported: widget.capabilities.supportsNativeSearch,
+      );
+
   void _handleToggleSearch() {
     HapticFeedback.lightImpact();
-    final nativeSupported = widget.capabilities.supportsNativeSearch;
-    final mode = SearchModes.fromId(settings.searchMode);
-    // Модель умеет нативный поиск, а режим в настройках выключен:
-    // автоматически включаем режим native — капсула сразу активна.
-    if (nativeSupported && mode == SearchMode.off) {
-      settings.setSearchMode(SearchMode.native.id);
-    }
-    if (mode == SearchMode.off && !nativeSupported) {
-      final messenger = ScaffoldMessenger.of(context);
-      messenger.clearSnackBars();
-      final controller = messenger.showSnackBar(
-        SnackBar(
-          content: const Text('Выберите режим поиска в настройках'),
-          duration: const Duration(seconds: 3),
-          action: SnackBarAction(
-            label: 'Настроить',
-            onPressed: _openSearchSettings,
-          ),
-        ),
-      );
-      // Страховка автоскрытия: у SnackBar с действием внутренний таймер
-      // на ряде устройств не срабатывает — закрываем принудительно.
-      Future<void>.delayed(const Duration(seconds: 3), () {
-        try {
-          controller.close();
-        } catch (_) {}
-      });
+    if (!_search.available) {
+      _openSearchSettings();
       return;
     }
-    chatSearch.setEnabled(!chatSearch.enabled);
-    if (mounted) setState(() {});
+    store.setSearchEnabled(!store.searchEnabled);
     widget.onToggleSearch?.call();
   }
 
@@ -246,7 +220,7 @@ class _TextChatInputState extends State<TextChatInput> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: settings,
+      listenable: Listenable.merge([settings, store]),
       builder: (context, _) {
         final p = settings.palette;
         return Padding(
@@ -280,7 +254,7 @@ class _TextChatInputState extends State<TextChatInput> {
                 ],
               ),
               clipBehavior: Clip.none,
-              padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
+              padding: const EdgeInsets.fromLTRB(8, 4, 8, 3),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -308,7 +282,7 @@ class _TextChatInputState extends State<TextChatInput> {
                     minLines: 1,
                     maxLines: 6,
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 2),
                   OverflowBar(
                     alignment: MainAxisAlignment.spaceBetween,
                     overflowAlignment: OverflowBarAlignment.end,
@@ -324,15 +298,12 @@ class _TextChatInputState extends State<TextChatInput> {
                           _searchCapsule(p),
                         ],
                       ),
-                      // ПРАВАЯ ГРУППА: [Файлы и коннекторы] -> [Микрофон] -> [Отправить]
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           if (widget.config.supportsAttachments) ...[
                             _attachButton(p),
-                            const SizedBox(width: 2),
                           ],
-                          _micButton(p),
                           const SizedBox(width: 8),
                           Padding(
                             padding: const EdgeInsets.only(right: 4),
@@ -353,7 +324,7 @@ class _TextChatInputState extends State<TextChatInput> {
 
   Widget _attachButton(Palette p) {
     return IconButton(
-      tooltip: 'Файлы и коннекторы',
+      tooltip: 'Прикрепить файл',
       padding: EdgeInsets.zero,
       constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
       style: IconButton.styleFrom(
@@ -361,29 +332,8 @@ class _TextChatInputState extends State<TextChatInput> {
       ),
       visualDensity: VisualDensity.compact,
       iconSize: 24,
-      icon: Badge.count(
-        count: store.connectors.length,
-        isLabelVisible: settings.mcpEnabled && store.connectors.isNotEmpty,
-        backgroundColor: p.accent,
-        textColor: p.onAccent,
-        child: Icon(Icons.add_rounded, size: 26, color: p.text),
-      ),
+      icon: Icon(Icons.attach_file, size: 24, color: p.muted),
       onPressed: widget.streaming ? null : widget.onAttach,
-    );
-  }
-
-  Widget _micButton(Palette p) {
-    return IconButton(
-      tooltip: 'Голосовой ввод',
-      padding: EdgeInsets.zero,
-      constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-      style: IconButton.styleFrom(
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      ),
-      visualDensity: VisualDensity.compact,
-      iconSize: 24,
-      icon: Icon(Icons.mic, size: 24, color: p.muted),
-      onPressed: widget.streaming ? null : widget.onToggleMic,
     );
   }
 
@@ -518,32 +468,21 @@ class _TextChatInputState extends State<TextChatInput> {
   }
 
   Widget _searchCapsule(Palette p) {
-    final nativeSupported = widget.capabilities.supportsNativeSearch;
-    final configuredMode = SearchModes.fromId(settings.searchMode);
-    // Модель с нативным поиском: капсула активна, даже если в настройках
-    // режим не выбран — при тапе режим native включается автоматически.
-    final available = configuredMode != SearchMode.off || nativeSupported;
-    final on = available && chatSearch.enabled;
-    final Color fill;
-    final Color content;
-    final Color borderColor;
-    if (!available) {
-      // Состояние 1: SearchMode.off — серая неактивная капсула.
-      fill = p.card;
-      content = p.muted;
-      borderColor = p.border;
-    } else if (configuredMode == SearchMode.native || (nativeSupported && on)) {
-      // Состояние 2: режим native либо поиск включён в чате — активная.
-      fill = p.accent;
-      content = p.onAccent;
-      borderColor = p.accent;
-    } else {
-      // Состояние 3: режим настроен, но временно отключён для чата.
-      fill = p.accent.withValues(alpha: 0.14);
-      content = p.accent;
-      borderColor = p.accent.withValues(alpha: 0.45);
-    }
+    final plan = _search;
+    final on = plan.active;
+    final blue = Theme.of(context).brightness == Brightness.dark
+        ? const Color(0xFF80CBFF)
+        : const Color(0xFF0863A5);
+    final fill = on ? blue.withValues(alpha: 0.16) : Colors.transparent;
+    final content = on
+        ? blue
+        : plan.available
+            ? p.text
+            : p.muted;
+    final borderColor = on ? blue.withValues(alpha: 0.65) : p.border;
     return InkWell(
+      key: const Key('chat-search'),
+      onLongPress: widget.streaming ? null : _openSearchSettings,
       borderRadius: BorderRadius.circular(_radius),
       onTap: widget.streaming ? null : _handleToggleSearch,
       child: AnimatedContainer(
@@ -567,7 +506,7 @@ class _TextChatInputState extends State<TextChatInput> {
             ),
             const SizedBox(width: 6),
             Text(
-              nativeSupported ? 'Встроенный поиск' : 'Поиск',
+              'Поиск',
               maxLines: 1,
               style: TextStyle(
                 fontSize: 13,

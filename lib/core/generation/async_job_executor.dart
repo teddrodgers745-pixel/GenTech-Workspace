@@ -387,37 +387,35 @@ class AsyncJobExecutor extends GenerationExecutor {
     final isPolza = providerId == 'polza' ||
         base.toLowerCase().contains('polza.ai');
     debugPrint('[PolzaVideo] create: async=true (video route: $isVideoModel)');
+    final isRouter = Uri.tryParse(base)?.host=='routerai.ru';
     final bodyMap = isPolza
         ? <String, dynamic>{
             'model': request.model,
-            'input': ParameterTranslator.toPolzaMediaInput(
-              prompt,
-              translated,
-              isVideo: true,
-            ),
+            'input': {
+              ...ParameterTranslator.toPolzaMediaInput(prompt,translated,isVideo:true),
+              if(request.referenceImages.isNotEmpty) 'images':request.polzaImages,
+            },
             'async': true,
           }
         : <String, dynamic>{
             'model': request.model,
             'prompt': prompt,
             ...translated,
-            'async': true,
+            if(request.referenceImages.isNotEmpty) 'input_references':request.inputReferences,
+            if(!isRouter) 'async': true,
           };
     final body = jsonEncode(bodyMap);
-    final paths = isPolza ? const <String>['/media'] : _createPaths;
+    final paths = isPolza ? const <String>['/media'] : isRouter ? const ['/videos'] : _createPaths;
     for (final path in paths) {
       final uri = Uri.tryParse('$base$path');
       if (uri == null) continue;
       final http.Response resp;
       try {
-        if (isPolza) {
-          debugPrint('[MediaExec] Request body: $body');
-        }
         resp = await client
             .post(uri, headers: headers, body: body)
             .timeout(_requestTimeout);
       } on TimeoutException {
-        if (isPolza) {
+        if (isPolza || isRouter) {
           throw const NetworkError(
             details: 'Провайдер не ответил при создании задачи.',
           );
@@ -496,7 +494,7 @@ class AsyncJobExecutor extends GenerationExecutor {
     var notFound = 0;
     final prefixes = base.toLowerCase().contains('polza.ai')
         ? const <String>['/media/']
-        : _pollPrefixes;
+        : Uri.tryParse(base)?.host=='routerai.ru' ? const ['/videos/'] : _pollPrefixes;
     for (final prefix in prefixes) {
       final queryUrl = '$base$prefix$jobId';
       final uri = Uri.tryParse(queryUrl);

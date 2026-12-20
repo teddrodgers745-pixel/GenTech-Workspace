@@ -27,6 +27,7 @@ class GenerationSnapshot {
   final String connectionBaseUrl;
   final String prompt;
   final String? typeOverride;
+  final bool requiresImages;
   final Map<String, dynamic> parameters;
 
   GenerationSnapshot({
@@ -36,6 +37,7 @@ class GenerationSnapshot {
     required this.connectionBaseUrl,
     required this.prompt,
     this.typeOverride,
+    this.requiresImages = false,
     Map<String, dynamic> parameters = const <String, dynamic>{},
   }) : parameters = Map<String, dynamic>.unmodifiable(parameters);
 
@@ -47,6 +49,7 @@ class GenerationSnapshot {
         'prompt': prompt,
         if (typeOverride != null) 'typeOverride': typeOverride,
         'parameters': parameters,
+        if (requiresImages) 'requiresImages': true,
       };
 
   factory GenerationSnapshot.fromJson(Object? raw) {
@@ -73,6 +76,7 @@ class GenerationSnapshot {
       connectionId: stringValue('connectionId'),
       connectionBaseUrl: stringValue('connectionBaseUrl'),
       prompt: stringValue('prompt'),
+      requiresImages: j['requiresImages'] == true,
       typeOverride: rawOverride is String ? rawOverride : null,
       parameters: params,
     );
@@ -162,9 +166,8 @@ class ChatMessage {
         generationSnapshot: j.containsKey('generationSnapshot')
             ? GenerationSnapshot.fromJson(j['generationSnapshot'])
             : null,
-        createdAt:
-            DateTime.tryParse((j['createdAt'] as String?) ?? '') ??
-                DateTime.now(),
+        createdAt: DateTime.tryParse((j['createdAt'] as String?) ?? '') ??
+            DateTime.now(),
       );
 }
 
@@ -236,7 +239,10 @@ MessagePart? _decodePart(Object? raw) {
         jobId: (j['jobId'] as String?) ?? '',
         progress: (j['progress'] as num?)?.toDouble() ?? 0,
         debugSnippets: rawSnippets is List
-            ? <String>[for (final e in rawSnippets) if (e != null) e.toString()]
+            ? <String>[
+                for (final e in rawSnippets)
+                  if (e != null) e.toString()
+              ]
             : null,
         debugLogPath: (j['debugLogPath'] as String?),
       );
@@ -255,7 +261,8 @@ MessagePart? _decodePart(Object? raw) {
             : null,
         sources: rawSources is List
             ? <String>[
-                for (final e in rawSources) if (e != null) e.toString(),
+                for (final e in rawSources)
+                  if (e != null) e.toString(),
               ]
             : const <String>[],
       );

@@ -98,7 +98,7 @@ class ModelToolRunner {
         final j = jsonDecode(text);
         if (j is Map) {
           final out = isResponses
-              ? _fromResponses(Map<String, dynamic>.from(j))
+              ? fromResponses(Map<String, dynamic>.from(j))
               : _fromChatCompletions(Map<String, dynamic>.from(j));
           if (out.trim().isNotEmpty) {
             return ToolOutcome(true, _clip(out, 20000));
@@ -160,7 +160,7 @@ class ModelToolRunner {
   }
 
   /// Ответ /responses: output_text либо обход output -> content.
-  static String _fromResponses(Map<String, dynamic> j) {
+  static String fromResponses(Map<String, dynamic> j) {
     final direct = j['output_text'];
     if (direct is String && direct.trim().isNotEmpty) return direct.trim();
     final out = j['output'] as List?;

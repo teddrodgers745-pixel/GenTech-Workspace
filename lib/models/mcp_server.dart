@@ -8,12 +8,14 @@ class McpServer {
   String name;
   String url;
   String token;
+  bool enabled;
 
   McpServer({
     required this.id,
     required this.name,
     this.url = '',
     this.token = '',
+    this.enabled = false,
   });
 
   Map<String, dynamic> toJson() => {
@@ -21,9 +23,11 @@ class McpServer {
         'name': name,
         'url': url,
         'token': token,
+        'enabled': enabled,
       };
 
   factory McpServer.fromJson(Map<String, dynamic> j) => McpServer(
+        enabled: j['enabled'] == true,
         id: (j['id'] as String?) ?? '',
         name: (j['name'] as String?) ?? 'Сервер',
         url: (j['url'] as String?) ?? '',

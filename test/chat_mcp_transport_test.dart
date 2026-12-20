@@ -29,6 +29,7 @@ void main() {
     late HttpServer host;
     late Storage db;
     late McpServer server;
+    late McpRegistry registry;
     late ChatConnectors connectors;
     late List<Map> rounds, rpc;
     late bool enabled;
@@ -59,6 +60,7 @@ void main() {
                     {
                       'name': 'docs.read',
                       'description': 'Read',
+                      'annotations': {'readOnlyHint': true},
                       'inputSchema': {'type': 'object'}
                     }
                   ]
@@ -114,13 +116,14 @@ void main() {
           name: 'Docs',
           url: 'http://127.0.0.1:${host.port}/mcp',
           token: 'mock-credential');
-      final registry = McpRegistry(db, McpClient());
+      registry = McpRegistry(db, McpClient());
       await registry.reload();
       await registry.discover(server);
+      await registry.setAccess(server, enabled: true);
       rpc.clear();
       connectors = await ChatConnectors.load(
           storage: db,
-          selected: {server.id},
+          registry: registry,
           allowed: (id) => enabled,
           storedTools: await db.getTools(),
           reservedNames: []);
@@ -215,20 +218,41 @@ void main() {
       expect(chunks.last.toolStatus, toolStatusError);
       expect(rpc, isEmpty);
     });
-    test('Unselected servers and disabled MCP expose no schemas', () async {
-      for (final selection in [
-        <String>{},
-        {'demo'}
-      ]) {
-        enabled = selection.isEmpty;
-        final other = await ChatConnectors.load(
+    test('Global and individual off switches prevent exposure', () async {
+      for (final on in [true, false]) {
+        enabled = !on;
+        await registry.setAccess(server, enabled: on);
+        final turn = await ChatConnectors.load(
             storage: db,
-            selected: selection,
             allowed: (_) => enabled,
             storedTools: await db.getTools(),
             reservedNames: []);
-        expect(other.tools, isEmpty);
+        expect(turn.tools, isEmpty);
       }
+    });
+    test(
+        'Remembered read permission is scoped, revocable and excludes private data',
+        () async {
+      await send((prompt) async {
+        await prompt.remember!();
+        return true;
+      });
+      expect((await db.getTools()).single.mcpRemembered, isTrue);
+      rounds.clear();
+      await send((_) async => fail('A routine read should not prompt twice'));
+      expect(rounds.length, 2);
+      args = '{"q":"token: private"}';
+      rounds.clear();
+      final blocked = await send((prompt) async {
+        expect(prompt.remember, isNull);
+        return false;
+      });
+      expect(blocked.last.toolStatus, toolStatusCancelled);
+      await registry.setAccess(server, enabled: false);
+      expect((await db.getTools()).single.mcpRemembered, isFalse);
+      rounds.clear();
+      final disabled = await send((_) async => fail('Access was revoked'));
+      expect(disabled.last.toolStatus, toolStatusCancelled);
     });
   });
 }

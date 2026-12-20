@@ -4,26 +4,21 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import '../core/search/search_controller.dart';
 
 /// Итог проверки поддержки серверного веб-поиска провайдером.
 enum WebSearchProbeResult {
   /// Ответ 200: провайдер принял запрос с инструментом web_search.
   supported,
 
-  /// Ответ 400: провайдер отклонил инструмент web_search.
+  /// Ответ 400: провайдер отклонил параметры поиска.
   unsupported,
 
   /// Сетевая ошибка, таймаут либо иной код ответа.
   error,
 }
 
-/// Лёгкая проверка поддержки серверного веб-поиска.
-///
-/// POST {baseUrl}/chat/completions с минимальным телом:
-/// модель, одно сообщение 'ping', max_tokens: 1 и
-/// tools: [{'type': 'web_search'}]. Ответ 200 — поиск поддерживается,
-/// 400 — не поддерживается. Функция никогда не бросает исключений:
-/// любые сбои возвращаются как [WebSearchProbeResult.error].
+/// Проверка по запросу пользователя с параметрами режима «Провайдер».
 Future<WebSearchProbeResult> probeWebSearchSupport({
   required String baseUrl,
   required String apiKey,
@@ -52,9 +47,14 @@ Future<WebSearchProbeResult> probeWebSearchSupport({
             ],
             'max_tokens': 1,
             'stream': false,
-            'tools': <Map<String, String>>[
-              <String, String>{'type': 'web_search'},
-            ],
+            ...SearchPlan.resolve(
+                    baseUrl: baseUrl,
+                    model: model,
+                    configured: 'provider',
+                    enabled: true,
+                    nativeSupported: false,
+                    toolModel: '')
+                .fields,
           }),
         )
         .timeout(const Duration(seconds: 15));

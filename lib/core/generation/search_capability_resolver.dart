@@ -5,7 +5,6 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
-import '../../app_state.dart' show settings;
 import '../models/model_id_normalizer.dart';
 import '../storage.dart';
 
@@ -14,8 +13,7 @@ import '../storage.dart';
 /// [syncCapabilities] проверяет TTL кэша (7 дней, ключ
 /// `search_caps_last_sync` в SharedPreferences) и при необходимости
 /// запрашивает публичный GET `https://openrouter.ai/api/v1/models`
-/// (эндпоинт не требует токена; если ключ задан в настройках —
-/// отправляется заголовком Authorization).
+/// без отправки ключей подключений.
 ///
 /// Для каждой модели проверяется поле `supported_parameters`: если там
 /// есть `web_search` либо `web_search_options`, идентификатор модели
@@ -99,8 +97,6 @@ abstract final class SearchCapabilityResolver {
     try {
       await loadCache();
       final headers = <String, String>{'Accept': 'application/json'};
-      final key = settings.apiKey.trim();
-      if (key.isNotEmpty) headers['Authorization'] = 'Bearer $key';
       final resp = await client
           .get(Uri.parse(_endpoint), headers: headers)
           .timeout(_timeout);

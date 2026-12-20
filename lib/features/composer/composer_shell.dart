@@ -25,7 +25,6 @@ class ComposerShell extends StatefulWidget {
   final VoidCallback? onSend;
   final VoidCallback? onStop;
   final VoidCallback? onAttach;
-  final VoidCallback? onToggleMic;
 
   const ComposerShell({
     super.key,
@@ -33,7 +32,6 @@ class ComposerShell extends StatefulWidget {
     this.onSend,
     this.onStop,
     this.onAttach,
-    this.onToggleMic,
   });
 
   @override
@@ -161,13 +159,6 @@ class _ComposerShellState extends State<ComposerShell> {
                         icon: Icons.attach_file,
                         color: p.muted,
                         onPressed: widget.onAttach,
-                      ),
-                    if (mode.supports(ComposerTool.mic) && !streaming)
-                      _iconButton(
-                        tooltip: 'Голосовой ввод',
-                        icon: Icons.mic_none_rounded,
-                        color: p.muted,
-                        onPressed: widget.onToggleMic,
                       ),
                     const SizedBox(width: 4),
                     _actionButton(p, mode, streaming),

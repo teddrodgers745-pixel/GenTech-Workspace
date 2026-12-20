@@ -854,10 +854,6 @@ class ActiveModelController extends ChangeNotifier {
       }
     }
 
-    if (isHeuristicSearch(norm) && settings.searchMode == 'off') {
-      settings.setSearchMode('native');
-    }
-
     try {
       await SearchCapabilityResolver.loadCache();
     } catch (_) {}

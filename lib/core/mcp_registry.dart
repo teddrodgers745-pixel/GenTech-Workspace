@@ -5,6 +5,7 @@ import '../models/mcp_server.dart';
 import '../models/tool.dart';
 import '../services/mcp_client.dart';
 import 'storage.dart';
+import 'mcp_access.dart';
 
 final mcpRegistry = McpRegistry(storage, McpClient());
 
@@ -110,13 +111,53 @@ class McpRegistry extends ChangeNotifier {
         server,
       ];
 
+  List<Tool> permissions(McpServer server) =>
+      _tools.where((t) => McpAccess.canRemember(server, t)).toList();
+
+  Future<void> setAccess(McpServer server,
+          {bool? enabled, Tool? tool, bool? remember}) =>
+      _run(server, () async {
+        final servers = await _storage.getMcpServers(strict: true);
+        final current = servers
+            .where((s) =>
+                s.id == server.id &&
+                s.url == server.url &&
+                s.token == server.token)
+            .firstOrNull;
+        if (current == null)
+          throw McpClientException('Подключение изменилось.');
+        final tools = await _storage.getTools(strict: true);
+        if (enabled != null) current.enabled = enabled;
+        if (tool != null) {
+          final saved = tools
+              .where((t) =>
+                  t.id == tool.id &&
+                  t.mcpRemoteName == tool.mcpRemoteName &&
+                  t.parametersSchema == tool.parametersSchema &&
+                  t.description == tool.description &&
+                  McpAccess.canRemember(current, t))
+              .firstOrNull;
+          if (saved == null || !current.enabled)
+            throw McpClientException('Обновите список инструментов.');
+          saved.mcpRemembered = remember == true;
+        }
+        if (!current.enabled) {
+          for (final t in tools.where((t) => t.mcpServerId == current.id)) {
+            t.mcpRemembered = false;
+          }
+        }
+        await _write(servers, tools);
+      });
+
   Future<void> save(McpServer server) => _run(server, () async {
         _validate(server);
         final old = _servers.where((s) => s.id == server.id).firstOrNull;
         final tools = await _storage.getTools(strict: true);
         if (old != null) {
           // A new address must not inherit the previous endpoint's capabilities.
-          if (_key(old.url) != _key(server.url) || old.token != server.token) {
+          server.enabled =
+              old.enabled && old.url == server.url && old.token == server.token;
+          if (old.url != server.url || old.token != server.token) {
             tools.removeWhere((t) => _belongs(t, old));
           } else if (old.name != server.name) {
             for (final t in tools.where((t) => _belongs(t, old))) {
@@ -141,9 +182,14 @@ class McpRegistry extends ChangeNotifier {
           throw McpClientException('Сервис не предоставил инструментов.');
         }
         final tools = await _storage.getTools(strict: true);
-        final ids = {
+        final previous = _servers.where((s) => s.id == server.id).firstOrNull;
+        final same = previous != null &&
+            previous.url == server.url &&
+            previous.token == server.token;
+        server.enabled = same && previous.enabled;
+        final existing = {
           for (final t in tools)
-            if (_belongs(t, server)) t.name: t.id
+            if (_belongs(t, server)) t.name: t
         };
         tools.removeWhere((t) => _belongs(t, server));
         final names = tools.map((t) => t.name).toSet();
@@ -153,8 +199,19 @@ class McpRegistry extends ChangeNotifier {
             throw McpClientException(
                 'Имена инструментов совпадают. Измените название сервера.');
           }
+          final old = existing[name];
           tools.add(Tool(
-            id: ids[name] ?? newId(),
+            id: old?.id ?? newId(),
+            mcpReadOnly: remote.mcpReadOnly,
+            mcpUnsafe: remote.mcpUnsafe,
+            mcpRemembered: same &&
+                old != null &&
+                old.mcpRemembered &&
+                old.mcpRemoteName == remote.name &&
+                old.parametersSchema == remote.parametersSchema &&
+                old.description == remote.description &&
+                old.mcpReadOnly == remote.mcpReadOnly &&
+                old.mcpUnsafe == remote.mcpUnsafe,
             mcpServerId: server.id,
             mcpRemoteName: remote.name,
             name: name,

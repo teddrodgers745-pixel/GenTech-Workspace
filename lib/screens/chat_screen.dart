@@ -13,6 +13,8 @@ import '../app_state.dart';
 import '../core/auth/polza_auth_service.dart';
 import '../core/models/active_model_capabilities.dart';
 import '../core/storage.dart';
+import '../core/mcp_registry.dart';
+import '../core/search/search_controller.dart';
 import '../models.dart';
 import '../models/attachment_draft.dart';
 import '../models/model_config.dart';
@@ -47,8 +49,7 @@ import '../core/models/model_presets.dart';
 import '../core/utils/reasoning_mapper.dart';
 import '../services/chat_service.dart';
 import '../services/chat_connectors.dart';
-import '../features/composer/chat_connectors_sheet.dart';
-import '../services/speech_service.dart';
+import '../widgets/tool_consent.dart';
 import '../services/tts_service.dart';
 import '../theme.dart';
 import '../features/composer/adaptive_chat_input_bar.dart';
@@ -256,10 +257,6 @@ class ChatScreenState extends State<ChatScreen> {
       _videoDuration = null;
       _mediaResolution = null;
       _mediaQuality = null;
-    }
-    if (ActiveModelController.isHeuristicSearch(modelId) &&
-        settings.searchMode == 'off') {
-      settings.setSearchMode('native');
     }
     _resolveType(modelId, force: true);
     _syncActiveModel(modelId);
@@ -506,55 +503,13 @@ class ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  // ---------- голосовой ввод ----------
-
-  Future<void> _toggleMic() async {
-    if (speechService.listening.value) {
-      await speechService.stop();
-      return;
-    }
-    try {
-      await speechService.start(
-        localeId: 'ru_RU',
-        onText: (text) {
-          if (!mounted) return;
-          setState(() {
-            _input.text = text;
-            _input.selection = TextSelection.collapsed(offset: text.length);
-          });
-        },
-        onError: (msg) {
-          if (!mounted) return;
-          _snack(msg);
-        },
-      );
-    } on SpeechServiceException catch (e) {
-      if (!mounted) return;
-      _snack(e.message);
-    } catch (_) {
-      if (!mounted) return;
-      _snack('Не удалось запустить голосовой ввод');
-    }
-  }
-
-  // ---------- вложения ----------
-
-  Future<void> _showAddMenu() async {
-    if (_streaming || _preparing) return;
-    final attach = await showModalBottomSheet<bool>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (_) => const ChatConnectorsSheet(),
-    );
-    if (mounted && attach == true) await _attach();
-  }
-
   Future<void> _attach() async {
     if (_streaming) return;
     try {
-      final res = await FilePicker.platform.pickFiles(allowMultiple: true);
+      final media = _effectiveModelType==ModelTypes.image || _effectiveModelType==ModelTypes.video;
+      final res = await FilePicker.platform.pickFiles(
+        type: media ? FileType.image : FileType.any, allowMultiple:true,
+      );
       if (!mounted) return;
       if (res == null) return;
       final fresh =
@@ -618,6 +573,10 @@ class ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  bool _attachmentsMatch(List<PickedFileRef> files) =>
+      files.length == _attachments.length &&
+      files.asMap().entries.every((e)=>e.value.path==_attachments[e.key].file.path);
+
   Future<void> _prepareRequest() async {
     final txt = _input.text.trim();
     final hasReady =
@@ -645,6 +604,30 @@ class ChatScreenState extends State<ChatScreen> {
     }
     if (!mounted) return;
 
+    var references = <String>[];
+    if ((genType==ModelTypes.image || genType==ModelTypes.video) && _attachments.isNotEmpty) {
+      final host=Uri.tryParse(chatConfig().baseUrl)?.host;
+      if(!{'routerai.ru','polza.ai'}.contains(host) &&
+          !(host=='openrouter.ai' && genType==ModelTypes.image)) {
+        _snack('Для этого подключения передача изображений не настроена.');
+        return;
+      }
+      if (_attachments.any((a)=>!a.isReady || !{'jpg','jpeg','png','webp'}.contains(attachmentExtension(a.file.path)))) {
+        _snack('Для генерации прикрепите изображение JPEG, PNG или WebP.');
+        return;
+      }
+      final files = [for(final a in _attachments) PickedFileRef(attachmentName(a.file.path),a.file.path)];
+      final parts=await ChatService.buildUserContent('',files);
+      if(!mounted) return;
+      if(parts is List) {
+        references=[for(final entry in parts) if(entry['type']=='image_url') entry['image_url']['url'] as String];
+      }
+      if(references.length!=files.length || !_attachmentsMatch(files)) {
+        _snack('Проверьте вложения и повторите отправку.');
+        return;
+      }
+    }
+
     // Не пересматриваем текстовый тип через _effectiveModelType:
     // ручной «Текст» и каталожный chat не должны уходить в медиа.
     if (genType == ModelTypes.image) {
@@ -655,7 +638,7 @@ class ChatScreenState extends State<ChatScreen> {
       )) {
         return;
       }
-      await _sendImage(txt);
+      await _sendImage(txt, references);
       return;
     }
     if (genType == ModelTypes.video) {
@@ -667,7 +650,7 @@ class ChatScreenState extends State<ChatScreen> {
       )) {
         return;
       }
-      await _sendVideo(txt);
+      await _sendVideo(txt, references);
       return;
     }
     if (genType != ModelTypes.text) {
@@ -769,7 +752,7 @@ class ChatScreenState extends State<ChatScreen> {
 
   /// Генерация изображения: результат попадает в чат как сообщение
   /// ассистента с markdown-ссылкой на изображение.
-  Future<void> _sendImage(String txt) async {
+  Future<void> _sendImage(String txt,List<String> references) async {
     if (txt.isEmpty) {
       _snack('Опишите изображение');
       return;
@@ -793,6 +776,7 @@ class ChatScreenState extends State<ChatScreen> {
       connectionBaseUrl: cfg.baseUrl.trim(),
       prompt: txt,
       typeOverride: override,
+      requiresImages: references.isNotEmpty,
       parameters: params,
     );
     chat.messages.add(ChatMessage(
@@ -805,7 +789,9 @@ class ChatScreenState extends State<ChatScreen> {
       chat.title = txt.length > 40 ? '${txt.substring(0, 40)}…' : txt;
     }
     _input.clear();
+    _attachments.clear();
     await _generateImage(
+      referenceImages: references,
       chat: chat,
       prompt: txt,
       conn: _RetryConn(
@@ -821,6 +807,7 @@ class ChatScreenState extends State<ChatScreen> {
     required Chat chat,
     required String prompt,
     required _RetryConn conn,
+    List<String> referenceImages = const [],
     required Map<String, dynamic> parameters,
   }) async {
     final ratio = parameters[ParamKeys.aspectRatio]?.toString().trim() ?? '';
@@ -830,13 +817,14 @@ class ChatScreenState extends State<ChatScreen> {
     _preparing = false;
     await mediaJobs.start(chat, executor, GenerationRequest(
       baseUrl: conn.baseUrl, apiKey: conn.apiKey, model: conn.model,
+      referenceImages: referenceImages,
       messages: [{'role': 'user', 'content': prompt}],
       stream: false, parameters: parameters, estimatedUsd: estimate.estimatedUsd,
     ), video: false);
   }
 
   /// Генерация видео: асинхронная задача с PendingPart и прогрессом.
-  Future<void> _sendVideo(String txt) async {
+  Future<void> _sendVideo(String txt,List<String> references) async {
     if (txt.isEmpty) {
       _snack('Опишите видео');
       return;
@@ -861,6 +849,7 @@ class ChatScreenState extends State<ChatScreen> {
       connectionBaseUrl: cfg.baseUrl.trim(),
       prompt: txt,
       typeOverride: override,
+      requiresImages: references.isNotEmpty,
       parameters: params,
     );
     chat.messages.add(ChatMessage(
@@ -873,7 +862,9 @@ class ChatScreenState extends State<ChatScreen> {
       chat.title = txt.length > 40 ? '${txt.substring(0, 40)}…' : txt;
     }
     _input.clear();
+    _attachments.clear();
     await _generateVideo(
+      referenceImages: references,
       chat: chat,
       prompt: txt,
       conn: _RetryConn(
@@ -889,6 +880,7 @@ class ChatScreenState extends State<ChatScreen> {
     required Chat chat,
     required String prompt,
     required _RetryConn conn,
+    List<String> referenceImages = const [],
     required Map<String, dynamic> parameters,
   }) async {
     _preparing = true;
@@ -906,6 +898,7 @@ class ChatScreenState extends State<ChatScreen> {
     _preparing = false;
     await mediaJobs.start(chat, AsyncJobExecutor(), GenerationRequest(
       baseUrl: conn.baseUrl, apiKey: conn.apiKey, model: conn.model,
+      referenceImages: referenceImages,
       messages: [{'role': 'user', 'content': prompt}],
       stream: false, parameters: parameters,
       estimatedUsd: rub == null ? null : rub / CurrencyFormat.rubRates['USD']!,
@@ -1016,6 +1009,12 @@ class ChatScreenState extends State<ChatScreen> {
   Future<void> _regenerate() async {
     final chat = store.current;
     if (chat == null || chat.messages.isEmpty || _streaming || _preparing) return;
+    final original=chat.messages.reversed.where((m)=>m.role=='user').firstOrNull?.generationSnapshot;
+    if(original?.requiresImages==true){
+      if(_input.text.isEmpty) _input.text=original!.prompt;
+      _snack('Для повтора прикрепите исходные изображения заново.');
+      return;
+    }
     if (chat.messages.last.role == 'assistant') chat.messages.removeLast();
     if (chat.messages.isEmpty) return;
     _atBottom = true;
@@ -1101,9 +1100,8 @@ class ChatScreenState extends State<ChatScreen> {
     final manual = [for(final t in all) if (!t.isMcp && ids.contains(t.id)) t];
     final connectors = await ChatConnectors.load(
       storage: storage,
-      selected: settings.mcpEnabled ? {...chat.mcpServerIds} : {},
-      allowed: (id) => mounted && settings.mcpEnabled && store.current == chat &&
-          chat.mcpServerIds.contains(id),
+      registry: mcpRegistry,
+      allowed: (_) => mounted && settings.mcpEnabled && store.current == chat,
       storedTools: all,
       reservedNames: manual.map((t) => t.name),
     );
@@ -1122,6 +1120,11 @@ class ChatScreenState extends State<ChatScreen> {
     final lvl = _activeModel.current.reasoning ? rawLvl : ReasoningLevel.off;
     final String? reasoningEffort =
         lvl == ReasoningLevel.off ? null : lvl.name;
+    final search = SearchPlan.resolve(
+      baseUrl: cfg.baseUrl, model: cfg.model,
+      configured: settings.searchMode, toolModel: settings.searchToolModel,
+      enabled: chat.searchEnabled, nativeSupported: _activeModel.current.supportsNativeSearch,
+    );
     final msgs = <Map<String, dynamic>>[
       if (cfg.systemPrompt.trim().isNotEmpty)
         <String, dynamic>{
@@ -1157,6 +1160,7 @@ class ChatScreenState extends State<ChatScreen> {
         stream: cfg.stream,
         temperature: cfg.temperature,
         reasoningEffort: reasoningEffort,
+        search: search,
         tools: tools.manual,
         connectors: tools.connectors,
         confirmTool: (prompt) async {
@@ -1330,8 +1334,7 @@ class ChatScreenState extends State<ChatScreen> {
                       streaming: _streaming,
                       reasoningLevel: effectiveLevel.index,
                       onCycleReasoning: _cycleReasoning,
-                      onToggleMic: _toggleMic,
-                      onAttach: _showAddMenu,
+                      onAttach: _attach,
                       onSend: _send,
                       onStop: _stop,
                       onStartLive: () {

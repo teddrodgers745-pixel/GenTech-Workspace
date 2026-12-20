@@ -282,7 +282,8 @@ void main() {
     expect(mediaJobs.busy(chat), isFalse);
   });
 
-  testWidgets('Text stays visible, image controls collapse without losing a draft',
+  testWidgets(
+      'Text stays visible, image controls collapse without losing a draft',
       (t) async {
     await t.binding.setSurfaceSize(const Size(320, 600));
     addTearDown(() => t.binding.setSurfaceSize(null));
@@ -331,5 +332,47 @@ void main() {
       expect(chip, findsNothing);
       expect(draft.text, 'Черновик');
     }
+  });
+  testWidgets('Search reflects the chat switch and attachments open directly',
+      (t) async {
+    SharedPreferences.setMockInitialValues({});
+    final oldMode = settings.searchMode;
+    addTearDown(() {
+      settings.searchMode = oldMode;
+    });
+    settings.searchMode = 'provider';
+    store.startNew();
+    var attached = false;
+    await t.pumpWidget(MaterialApp(
+        theme: buildTheme(settings.palette),
+        home: Scaffold(
+            body: AdaptiveChatInputBar(
+          config: const TextModelConfig(),
+          onAttach: () => attached = true,
+          capabilities: const ActiveModelCapabilities(
+              modelId: 'test',
+              normalizedId: 'test',
+              kind: ActiveModelKind.text),
+        ))));
+    await t.pumpAndSettle();
+    expect(find.byIcon(Icons.mic), findsNothing);
+    expect(find.byIcon(Icons.add_rounded), findsNothing);
+    await t.tap(find.byTooltip('Прикрепить файл'));
+    expect(attached, isTrue);
+    final chip = find.byKey(const Key('chat-search'));
+    Color? fill() => (t
+            .widget<AnimatedContainer>(find.descendant(
+                of: chip, matching: find.byType(AnimatedContainer)))
+            .decoration as BoxDecoration)
+        .color;
+    expect(fill(), Colors.transparent);
+    await t.tap(chip);
+    await t.pumpAndSettle();
+    expect(store.searchEnabled, isTrue);
+    expect(fill()!.b, greaterThan(fill()!.r));
+    await t.tap(chip);
+    await t.pumpAndSettle();
+    expect(fill(), Colors.transparent);
+    expect(settings.searchMode, 'provider');
   });
 }

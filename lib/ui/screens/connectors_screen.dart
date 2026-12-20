@@ -6,6 +6,7 @@ import '../../models/mcp_server.dart';
 import '../../services/mcp_client.dart';
 import '../../theme.dart';
 import '../../widgets/theme_toggle_action.dart';
+import '../../widgets/connector_access.dart';
 
 enum _Connector {
   parallel(
@@ -183,6 +184,7 @@ class _ConnectorsScreenState extends State<ConnectorsScreen> {
               Text(item.description,
                   style: TextStyle(color: p.muted, fontSize: 14, height: 1.35)),
               const SizedBox(height: 6),
+              if(server!=null) ConnectorAccess(_registry,server),
               if (error != null)
                 Text(error, style: TextStyle(color: p.error, fontSize: 13)),
               if (loading)

@@ -1,25 +1,68 @@
-// Copyright (c) 2026 Minkail. All rights reserved.
+import 'search_strategy.dart';
 
-import 'package:flutter/foundation.dart';
+/// The capsule and the request share the same resolved route.
+class SearchPlan {
+  final SearchMode mode;
+  final bool active;
+  final String toolModel;
+  final String _host;
 
-/// Контроллер поиска текущего чата: включён ли поиск капсулой «Поиск».
-///
-/// Глобальный экземпляр [chatSearch] переключается из TextChatInput
-/// (капсула поиска) и читается ChatService при сборке тела запроса:
-/// когда поиск включён и модель поддерживает нативный веб-поиск,
-/// в /chat/completions добавляется tools: [{'type': 'web_search'}].
-class SearchController extends ChangeNotifier {
-  bool _enabled = true;
+  const SearchPlan.off()
+      : mode = SearchMode.off,
+        active = false,
+        toolModel = '',
+        _host = '';
+  const SearchPlan._(this.mode, this.active, this.toolModel, this._host);
+  bool get available => mode != SearchMode.off;
 
-  /// Включён ли поиск в текущем чате (по умолчанию — включён).
-  bool get enabled => _enabled;
+  factory SearchPlan.resolve({
+    required String baseUrl,
+    required String model,
+    required String configured,
+    required String toolModel,
+    required bool enabled,
+    required bool nativeSupported,
+  }) {
+    final mode = SearchModes.fromId(configured);
+    final host = Uri.tryParse(baseUrl)?.host.toLowerCase() ?? '';
+    final id = model.trim().toLowerCase();
+    final knownFamily = RegExp(
+            r'^(openai/|anthropic/|perplexity/|x-ai/|gpt-|claude-|sonar|grok-)')
+        .hasMatch(id);
+    final native = nativeSupported ||
+        (host == 'routerai.ru' && knownFamily) ||
+        (host == 'polza.ai' &&
+            (knownFamily ||
+                id.startsWith('google/') ||
+                id.startsWith('gemini-')));
+    if (mode == SearchMode.off ||
+        mode == SearchMode.customApi ||
+        (mode == SearchMode.native && !native) ||
+        (mode == SearchMode.modelAsTool && toolModel.trim().isEmpty)) {
+      return const SearchPlan.off();
+    }
+    return SearchPlan._(mode, enabled, toolModel.trim(), host);
+  }
 
-  void setEnabled(bool value) {
-    if (value == _enabled) return;
-    _enabled = value;
-    notifyListeners();
+  /// RouterAI defaults to native, Polza defaults to its own search.
+  /// A plugin is attached once per user turn, never to follow-up tool rounds.
+  Map<String, dynamic> get fields {
+    if (!active || mode == SearchMode.modelAsTool) return {};
+    if (const {'routerai.ru', 'polza.ai', 'openrouter.ai'}.contains(_host)) {
+      return {
+        'plugins': [
+          {
+            'id': 'web',
+            if (mode == SearchMode.native)
+              'engine': 'native'
+            else if (_host == 'routerai.ru')
+              'engine': 'exa',
+          }
+        ]
+      };
+    }
+    if (mode == SearchMode.native)
+      return {'web_search_options': <String, dynamic>{}};
+    return {'web_search': true};
   }
 }
-
-/// Глобальный экземпляр контроллера поиска чата.
-final SearchController chatSearch = SearchController();

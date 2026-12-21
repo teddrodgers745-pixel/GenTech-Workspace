@@ -11,7 +11,28 @@ class ChatHistory {
   static const _recovery = 'chats_recovery_v1';
   final String _key;
   final List<Object?> _unreadable = [];
-  bool get recovering => _key != _primary || _unreadable.isNotEmpty;
+  bool _partial = false;
+  bool get recovering => _key != _primary || _unreadable.isNotEmpty || _partial;
+
+  // Check original shapes before decoders supply defaults or skip an unknown part.
+  static bool _hasUnsupportedData(Map<String, dynamic> row) {
+    final messages = row['messages'];
+    if (messages is! List) return messages != null;
+    for (final m in messages) {
+      if (m is! Map) return true;
+      final parts = m['parts'];
+      if (parts == null) continue;
+      if (parts is! List) return true;
+      for (final part in parts) {
+        if (part is! Map ||
+            !const {'image', 'video', 'error', 'pending', 'text'}
+                .contains(part['type'])) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
 
   ChatHistory._(this._key);
 
@@ -21,7 +42,9 @@ class ChatHistory {
     final chats = <Chat>[];
     for (final row in rows) {
       try {
-        chats.add(Chat.fromJson(row as Map<String, dynamic>));
+        final raw = row as Map<String, dynamic>;
+        if (_hasUnsupportedData(raw)) history._partial = true;
+        chats.add(Chat.fromJson(raw));
       } on TypeError {
         history._unreadable.add(row);
       } on FormatException {

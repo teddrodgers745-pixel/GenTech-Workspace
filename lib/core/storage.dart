@@ -5,8 +5,6 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'credential_vault.dart';
-import 'chat_history.dart';
-import '../models/chat.dart';
 import '../models/mcp_server.dart';
 import '../models/preset.dart';
 import '../models/provider.dart';
@@ -120,43 +118,6 @@ class Storage {
 
   Future<bool> setTools(List<Tool> tools) =>
       setString('tools', jsonEncode(tools.map((t) => t.toJson()).toList()));
-
-  // Chat list methods
-  Future<List<Chat>> getChats() async {
-    try {
-      final prefs = _prefs;
-      return prefs == null ? [] : ChatHistory.read(prefs).chats;
-    } catch (_) {
-      return [];
-    }
-  }
-
-  Future<bool> setChats(List<Chat> chats) async {
-    try {
-      final prefs = _prefs;
-      return prefs != null &&
-          await ChatHistory.read(prefs).history.write(prefs, chats);
-    } catch (_) {
-      return false;
-    }
-  }
-
-  // Current chat ID methods
-  Future<String?> getCurrentChatId() async {
-    try {
-      return _prefs?.getString('currentChat');
-    } catch (_) {
-      return null;
-    }
-  }
-
-  Future<bool> setCurrentChatId(String? id) async {
-    try {
-      return await _prefs?.setString('currentChat', id ?? '') ?? false;
-    } catch (_) {
-      return false;
-    }
-  }
 
   // MCP server methods
   Future<List<McpServer>> getMcpServers({bool strict = false}) async {

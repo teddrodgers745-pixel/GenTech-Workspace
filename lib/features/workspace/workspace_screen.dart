@@ -78,14 +78,14 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     });
   }
 
-  void _openChat(Chat? chat, {String draft = '', bool send = false}) {
+  void _openChat(Chat? chat, {String draft = '', bool send = false, String? projectId}) {
     final existing = _chatKey.currentState;
     if (existing != null) {
       if (chat != null && chat == store.current && draft.isEmpty) {
         _follow(1);
         return;
       }
-      if (!existing.openFromWorkspace(chat, draft)) {
+      if (!existing.openFromWorkspace(chat, draft, projectId: projectId)) {
         _follow(1);
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
             content: Text('Дождитесь завершения текущего ответа.')));
@@ -101,7 +101,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       return;
     }
     if (chat == null) {
-      store.startNew();
+      store.startNew(projectId: projectId);
     } else {
       store.open(chat);
     }
@@ -235,6 +235,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             drawer: Theme(
               data: Theme.of(context),
               child: HistoryDrawer(
+                onProjectChat: (id) => _openChat(null, projectId: id),
                 enabled: !(_chatKey.currentState?.workspaceBusy ?? false),
                 onChat: (chat) => _openChat(chat),
               ),

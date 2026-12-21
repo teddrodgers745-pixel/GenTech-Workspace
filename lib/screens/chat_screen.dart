@@ -418,9 +418,9 @@ class ChatScreenState extends State<ChatScreen> {
 
   bool get workspaceBusy => _preparing || _textStreaming || _attachments.isNotEmpty;
 
-  bool openFromWorkspace(Chat? chat, String draft) {
+  bool openFromWorkspace(Chat? chat, String draft, {String? projectId}) {
     if (workspaceBusy) return false;
-    if (chat == null) { store.startNew(); } else { store.open(chat); }
+    if (chat == null) { store.startNew(projectId: projectId); } else { store.open(chat); }
     _input.text = draft;
     _opened();
     return true;
@@ -1126,11 +1126,8 @@ class ChatScreenState extends State<ChatScreen> {
       enabled: chat.searchEnabled, nativeSupported: _activeModel.current.supportsNativeSearch,
     );
     final msgs = <Map<String, dynamic>>[
-      if (cfg.systemPrompt.trim().isNotEmpty)
-        <String, dynamic>{
-          'role': 'system',
-          'content': '${cfg.systemPrompt.trim()}\n\n$kFileBlockInstruction',
-        },
+      ...store.contextFor(chat).prefix(cfg.systemPrompt.trim().isEmpty
+          ? '' : '${cfg.systemPrompt.trim()}\n\n$kFileBlockInstruction'),
       for (final m in chat.messages)
         if (!identical(m, reply) && !m.isToolCall && m.content.isNotEmpty)
           <String, dynamic>{'role': m.role, 'content': m.content},
@@ -1307,6 +1304,7 @@ class ChatScreenState extends State<ChatScreen> {
           ),
           drawer: HistoryDrawer(
             enabled: !workspaceBusy,
+            onProjectChat: (id) => openFromWorkspace(null, '', projectId: id),
             onChat: (target) {
               if (target != null && target == store.current) return;
               openFromWorkspace(target, '');
@@ -1315,6 +1313,16 @@ class ChatScreenState extends State<ChatScreen> {
           body: SafeArea(
             child: Column(
               children: [
+                if (store.project(store.projectId) case final project?)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                    child: Row(children: [
+                      Icon(Icons.folder_outlined, size: 17, color: p.accent),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(project.name, maxLines: 1,
+                        overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 13))),
+                    ]),
+                  ),
                 Expanded(child: _messages(chat, p)),
                 _attachmentActions(p),
                 ListenableBuilder(

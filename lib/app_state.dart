@@ -12,6 +12,8 @@ import 'core/catalog/provider_catalog_service.dart';
 import 'core/search/search_strategy.dart';
 import 'core/storage.dart';
 import 'core/chat_history.dart';
+import 'core/workspace_history.dart';
+import 'package:gentech_core/gentech_core.dart';
 import 'models.dart';
 import 'theme.dart';
 
@@ -646,36 +648,140 @@ class ChatStore extends ChangeNotifier {
   }
 
   ChatHistory? _history;
-  bool get recovering => _history?.recovering ?? false;
+  WorkspaceDatabase? _database;
+  bool _recovering = false;
+  bool get recovering => _recovering || (_history?.recovering ?? false);
+  final unsaved = ValueNotifier(false);
+  final List<Project> projects = [];
+  final List<MemoryEntry> memories = [];
+  String? _draftProject;
+  String? get projectId => current == null ? _draftProject : current!.projectId;
+  Project? project(String? id) => projects.where((p) => p.id == id).firstOrNull;
 
-  Future<void> load() async {
+  ProjectContext contextFor(Chat chat) {
+    final scope = project(chat.projectId);
+    if (chat.projectId != null && scope == null) {
+      return const ProjectContext('', '');
+    }
+    return ProjectContext.resolve(scope, memories);
+  }
+
+  Future<void> putProject(Project item) async {
+    final index = projects.indexWhere((p) => p.id == item.id);
+    if (index < 0) {
+      projects.add(item);
+    } else {
+      projects[index] = item;
+    }
+    notifyListeners();
+    await save();
+  }
+
+  Future<void> removeProject(String id) async {
+    projects.removeWhere((p) => p.id == id);
+    memories.removeWhere((e) => e.projectId == id);
+    for (final chat in chats.where((c) => c.projectId == id)) {
+      chat.projectId = null;
+    }
+    if (_draftProject == id) _draftProject = null;
+    notifyListeners();
+    await save();
+  }
+
+  Future<void> assign(Chat chat, String? id) async {
+    if (!chats.contains(chat) || (id != null && project(id) == null)) return;
+    chat.projectId = id;
+    notifyListeners();
+    await save();
+  }
+
+  Future<void> putMemory(MemoryEntry item) async {
+    if (item.projectId != null && project(item.projectId) == null) return;
+    final index = memories.indexWhere((e) => e.id == item.id);
+    if (index < 0) {
+      memories.add(item);
+    } else {
+      memories[index] = item;
+    }
+    notifyListeners();
+    await save();
+  }
+
+  Future<void> forget(String id) async {
+    memories.removeWhere((e) => e.id == id);
+    notifyListeners();
+    await save();
+  }
+
+  Future<void> load({WorkspaceDatabase? database}) async {
     final p = await SharedPreferences.getInstance();
+    final db = database ?? _database;
     _draftModel = null;
+    _draftProject = null;
     _draftSearch = false;
-    final snapshot = ChatHistory.read(p);
-    _history = snapshot.history;
-    chats
-      ..clear()
-      ..addAll(snapshot.chats)
-      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-    final cur = p.get('currentChat');
+    Object? cur;
+    if (db != null) {
+      final snapshot = await db.open(() => WorkspaceHistory.importLegacy(p),
+          alreadyMigrated: p.getBool(WorkspaceHistory.marker) == true);
+      final loaded = snapshot.chats.map(WorkspaceHistory.decode).toList();
+      if (p.getBool(WorkspaceHistory.marker) != true &&
+          !await p.setBool(WorkspaceHistory.marker, true)) {
+        throw StateError('Could not confirm history migration');
+      }
+      _database = db;
+      _history = null;
+      _recovering = snapshot.recovering;
+      projects..clear()..addAll(snapshot.projects);
+      memories..clear()..addAll(snapshot.entries);
+      chats..clear()..addAll(loaded);
+      cur = snapshot.current;
+    } else {
+      // Compatibility for legacy imports and isolated callers without SQLite.
+      if (p.getBool(WorkspaceHistory.marker) == true) {
+        throw StateError('SQLite history required');
+      }
+      final snapshot = ChatHistory.read(p);
+      _history = snapshot.history;
+      chats..clear()..addAll(snapshot.chats);
+      cur = p.get('currentChat');
+    }
+    chats.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     current = chats.where((c) => c.id == cur).firstOrNull;
   }
 
   Future<void> save() async {
-    final p = await SharedPreferences.getInstance();
-    final history = _history ??= ChatHistory.read(p).history;
-    if (await history.write(p, chats)) {
-      await p.setString('currentChat', current?.id ?? '');
+    try {
+      final db = _database;
+      if (db != null) {
+        await db.save(WorkspaceData(
+          chats: chats.map(WorkspaceHistory.encode),
+          current: current?.id,
+          projects: projects, entries: memories, recovering: recovering,
+        ));
+      } else {
+        final p = await SharedPreferences.getInstance();
+        if (p.getBool(WorkspaceHistory.marker) == true) {
+          throw StateError('Refusing to overwrite migrated history');
+        }
+        final history = _history ??= ChatHistory.read(p).history;
+        if (!await history.write(p, chats) ||
+            !await p.setString('currentChat', current?.id ?? '')) {
+          throw StateError('History write failed');
+        }
+      }
+      unsaved.value = false;
+    } catch (_) {
+      unsaved.value = true;
     }
   }
 
   Chat createChat() {
     final selection = _draftModel ?? defaultChatModel;
     _draftModel = null;
-    final c = Chat(id: newId(), searchEnabled: _draftSearch,
+    final c = Chat(id: newId(), projectId: _draftProject, searchEnabled: _draftSearch,
         selectedModel: selection.modelId.isEmpty ? null : selection);
     _draftSearch = false;
+    _draftProject = null;
     chats.insert(0, c);
     current = c;
     notifyListeners();
@@ -683,6 +789,7 @@ class ChatStore extends ChangeNotifier {
   }
 
   void open(Chat c) {
+    _draftProject = null;
     _draftModel = null;
     _draftSearch = false;
     pinModel(c);
@@ -691,7 +798,8 @@ class ChatStore extends ChangeNotifier {
     save();
   }
 
-  void startNew() {
+  void startNew({String? projectId}) {
+    _draftProject = project(projectId)?.id;
     _draftModel = null;
     _draftSearch = false;
     current = null;

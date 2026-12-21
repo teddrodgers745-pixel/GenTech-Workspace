@@ -22,6 +22,8 @@ ChatModel? _readModel(Object? raw) {
 class Chat {
   final String id;
   String title;
+  // SQLite stores membership as a foreign key, separate from the chat payload.
+  String? projectId;
   ChatModel? selectedModel;
   bool searchEnabled;
   DateTime updatedAt;
@@ -34,6 +36,7 @@ class Chat {
 
   Chat({
     required this.id,
+    this.projectId,
     this.selectedModel,
     this.searchEnabled = false,
     this.title = 'Новый чат',

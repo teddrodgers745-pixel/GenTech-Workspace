@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import '../app_state.dart';
+import '../features/projects/projects_screen.dart';
 import '../models.dart';
 import '../ui/screens/tools_screen.dart';
 import '../features/workspace/workspace_links.dart';
@@ -14,8 +15,13 @@ class HistoryDrawer extends StatelessWidget {
   final bool enabled;
 
   final ValueChanged<Chat?> onChat;
+  final ValueChanged<String> onProjectChat;
 
-  const HistoryDrawer({super.key, required this.enabled, required this.onChat});
+  const HistoryDrawer(
+      {super.key,
+      required this.enabled,
+      required this.onChat,
+      required this.onProjectChat});
 
   @override
   Widget build(BuildContext context) {
@@ -54,6 +60,25 @@ class HistoryDrawer extends StatelessWidget {
                         ? () {
                             Navigator.pop(context);
                             onChat(null);
+                          }
+                        : null),
+                section(
+                    Icons.folder_outlined,
+                    'Проекты',
+                    enabled
+                        ? () async {
+                            final nav = Navigator.of(context);
+                            nav.pop();
+                            final result = await nav.push<ProjectTarget>(
+                              MaterialPageRoute(
+                                  builder: (_) => const ProjectsScreen()),
+                            );
+                            if (result == null || !nav.mounted) return;
+                            if (result.chat != null) {
+                              onChat(result.chat);
+                            } else {
+                              onProjectChat(result.projectId);
+                            }
                           }
                         : null),
                 section(Icons.photo_library_outlined, 'Галерея', () {
@@ -120,7 +145,7 @@ class ChatHistoryList extends StatefulWidget {
   State<ChatHistoryList> createState() => _ChatHistoryListState();
 }
 
-enum _Action { rename, delete }
+enum _Action { rename, project, delete }
 
 class _ChatHistoryListState extends State<ChatHistoryList> {
   String _query = '';
@@ -152,6 +177,10 @@ class _ChatHistoryListState extends State<ChatHistoryList> {
 
   Future<void> _edit(Chat chat, _Action action) async {
     if (!widget.enabled) return;
+    if (action == _Action.project) {
+      await chooseChatProject(context, chat);
+      return;
+    }
     if (action == _Action.delete) {
       if (await _confirmDelete(context, chat.title) &&
           mounted &&
@@ -260,7 +289,10 @@ class _ChatHistoryListState extends State<ChatHistoryList> {
                               overflow: TextOverflow.ellipsis,
                               style:
                                   const TextStyle(fontWeight: FontWeight.w600)),
-                          subtitle: Text(details,
+                          subtitle: Text(
+                              store.project(chat.projectId) == null
+                                  ? details
+                                  : '${store.project(chat.projectId)!.name}\n$details',
                               style: TextStyle(color: p.muted, fontSize: 12)),
                           onTap:
                               widget.enabled ? () => widget.onOpen(chat) : null,
@@ -272,6 +304,9 @@ class _ChatHistoryListState extends State<ChatHistoryList> {
                               PopupMenuItem(
                                   value: _Action.rename,
                                   child: Text('Переименовать')),
+                              PopupMenuItem(
+                                  value: _Action.project,
+                                  child: Text('Выбрать проект')),
                               PopupMenuItem(
                                   value: _Action.delete,
                                   child: Text('Удалить')),
@@ -286,7 +321,7 @@ class _ChatHistoryListState extends State<ChatHistoryList> {
             // Keep the search field with the menu when height is limited.
             final largeText = MediaQuery.textScalerOf(context).scale(17) > 25;
             if (widget.header != null &&
-                (constraints.maxHeight < 460 || largeText)) {
+                (constraints.maxHeight < 530 || largeText)) {
               return NestedScrollView(
                 headerSliverBuilder: (_, __) =>
                     [SliverToBoxAdapter(child: header)],

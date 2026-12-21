@@ -1,12 +1,15 @@
 name: gentech_workspace
 description: Модульное интеллектуальное рабочее пространство.
 publish_to: 'none'
-version: 0.3.6+13
+version: 0.3.7+14
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
 
 dependencies:
+  gentech_core:
+    path: packages/gentech_core
+  sqlite3_flutter_libs: ^0.5.39
   flutter:
     sdk: flutter
   dio: ^5.4.0

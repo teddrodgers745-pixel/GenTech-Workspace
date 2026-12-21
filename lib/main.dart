@@ -14,6 +14,7 @@ import 'core/generation/generation_capability_resolver.dart';
 import 'core/generation/reasoning_capability_resolver.dart';
 import 'core/generation/search_capability_resolver.dart';
 import 'core/storage.dart';
+import 'core/workspace_history.dart';
 import 'models/tool.dart';
 import 'features/workspace/workspace_screen.dart';
 import 'theme.dart';
@@ -41,7 +42,22 @@ Future<void> _startWorkspace() async {
     return;
   }
   await settings.load();
-  await store.load();
+  try {
+    final db = await WorkspaceHistory.database();
+    try {
+      await store.load(database: db);
+    } catch (_) {
+      await db.close();
+      rethrow;
+    }
+  } catch (_) {
+    runApp(MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: buildTheme(settings.palette),
+      home: const _VaultRetry(history: true),
+    ));
+    return;
+  }
   await presets.load();
   await polzaAuth.load();
   await routerAiAuth.load();
@@ -215,7 +231,8 @@ Future<void> _seedDefaultTools() async {
 }
 
 class _VaultRetry extends StatefulWidget {
-  const _VaultRetry();
+  final bool history;
+  const _VaultRetry({this.history = false});
 
   @override
   State<_VaultRetry> createState() => _VaultRetryState();
@@ -234,7 +251,7 @@ class _VaultRetryState extends State<_VaultRetry> {
             Icon(Icons.lock_outline,
                 color: Theme.of(context).colorScheme.primary, size: 40),
             const SizedBox(height: 16),
-            Text('Не удалось открыть защищённое хранилище',
+            Text(widget.history ? 'Не удалось открыть историю чатов' : 'Не удалось открыть защищённое хранилище',
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 12),
@@ -287,6 +304,15 @@ class GenTechChatApp extends StatelessWidget {
                         ),
                       )),
                 ),
+              ValueListenableBuilder<bool>(
+                valueListenable: store.unsaved,
+                builder: (context, pending, _) => pending
+                    ? Material(child: SafeArea(bottom: false, child: ListTile(
+                        title: const Text('Изменения в чатах и проектах не сохранены'),
+                        trailing: TextButton(onPressed: store.save, child: const Text('Повторить')),
+                      )))
+                    : const SizedBox.shrink(),
+              ),
               Expanded(child: child!),
             ]),
           ),

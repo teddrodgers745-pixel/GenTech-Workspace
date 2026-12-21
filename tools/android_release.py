@@ -9,6 +9,11 @@ import subprocess
 import tempfile
 
 
+# Public DER certificate digest of the first release, 0.3.6+13.
+RELEASE_CERTIFICATE = "5b2d4fb83196e5325858b258486324e8c775fcfc5e0d96793db041ffbbaa0fd6"
+FIRST_RELEASE_CODE = 13
+
+
 @dataclass(frozen=True)
 class Apk:
     version: int
@@ -30,17 +35,27 @@ def inspect(path: Path) -> Apk:
     return Apk(int(match[1]), digests[0])
 
 
+def verify_release(candidate: Apk) -> None:
+    if candidate.certificate != RELEASE_CERTIFICATE:
+        raise ValueError("Unexpected GenTech release signing certificate")
+    if candidate.version < FIRST_RELEASE_CODE:
+        raise ValueError("APK predates the first GenTech release")
+
+
 def verify_upgrade(previous: Apk, candidate: Apk) -> None:
     if previous.certificate != candidate.certificate:
         raise ValueError("Signing certificates differ. Keep the existing installation.")
     if candidate.version <= previous.version:
         raise ValueError("versionCode must increase")
+    verify_release(previous)
+    verify_release(candidate)
 
 
 def sign(args: argparse.Namespace) -> Apk:
     source = inspect(args.source)
-    previous = inspect(args.previous) if args.previous else None
-    if previous and source.version <= previous.version:
+    previous = inspect(args.previous)
+    verify_release(previous)
+    if source.version <= previous.version:
         raise ValueError("versionCode must increase")
     if args.output.exists():
         raise ValueError("Output already exists")
@@ -53,10 +68,7 @@ def sign(args: argparse.Namespace) -> Apk:
         result = inspect(staged)
         if result.version != source.version:
             raise ValueError("Version changed during signing")
-        if previous:
-            verify_upgrade(previous, result)
-        elif result.certificate != args.first_certificate.lower().replace(":", ""):
-            raise ValueError("Unexpected initial certificate")
+        verify_upgrade(previous, result)
         if result.certificate == source.certificate:
             raise ValueError("Expected a separate release signer")
         # No overwrite, even if another build finished during signing.
@@ -67,6 +79,8 @@ def sign(args: argparse.Namespace) -> Apk:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    verify = commands.add_parser("verify")
+    verify.add_argument("candidate", type=Path)
     check = commands.add_parser("check")
     check.add_argument("previous", type=Path)
     check.add_argument("candidate", type=Path)
@@ -75,12 +89,13 @@ def main() -> None:
     release.add_argument("output", type=Path)
     release.add_argument("--keystore", type=Path, required=True)
     release.add_argument("--alias", required=True)
-    baseline = release.add_mutually_exclusive_group(required=True)
-    baseline.add_argument("--previous", type=Path)
-    baseline.add_argument("--first-certificate", metavar="SHA256")
+    release.add_argument("--previous", type=Path, required=True)
     args = parser.parse_args()
     try:
-        if args.command == "check":
+        if args.command == "verify":
+            result = inspect(args.candidate)
+            verify_release(result)
+        elif args.command == "check":
             result = inspect(args.candidate)
             verify_upgrade(inspect(args.previous), result)
         else:

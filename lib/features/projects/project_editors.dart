@@ -3,8 +3,8 @@ import 'package:gentech_core/gentech_core.dart';
 
 import '../../app_state.dart';
 
-Future<bool> confirmRemoval(
-        BuildContext context, String title, String message) async =>
+Future<bool> confirmRemoval(BuildContext context, String title, String message,
+        {String action = 'Удалить'}) async =>
     await showDialog<bool>(
         context: context,
         builder: (ctx) =>
@@ -14,7 +14,7 @@ Future<bool> confirmRemoval(
                   child: const Text('Отмена')),
               FilledButton(
                   onPressed: () => Navigator.pop(ctx, true),
-                  child: const Text('Удалить')),
+                  child: Text(action)),
             ])) ??
     false;
 

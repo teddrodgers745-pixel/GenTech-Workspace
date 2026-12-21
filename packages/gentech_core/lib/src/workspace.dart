@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'project_file.dart';
 
 class Project {
   final String id, name, instructions;
@@ -71,6 +72,7 @@ class WorkspaceData {
   final List<ChatRecord> chats;
   final List<Project> projects;
   final List<MemoryEntry> entries;
+  final List<ProjectFile> files;
   final String? current;
   final bool recovering;
   WorkspaceData(
@@ -78,8 +80,10 @@ class WorkspaceData {
       this.current,
       Iterable<Project> projects = const [],
       Iterable<MemoryEntry> entries = const [],
+      Iterable<ProjectFile> files = const [],
       this.recovering = false})
       : chats = List.unmodifiable(chats),
         projects = List.unmodifiable(projects),
-        entries = List.unmodifiable(entries);
+        entries = List.unmodifiable(entries),
+        files = List.unmodifiable(files);
 }

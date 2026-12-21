@@ -24,6 +24,7 @@ import '../core/utils/reasoning_mapper.dart';
 import '../core/models/gen_error_mapper.dart';
 import '../core/models/message_part.dart';
 import '../features/chat/widgets/error_bubble.dart';
+import '../features/files/project_files.dart';
 import '../features/gallery/artifacts_gallery_screen.dart';
 import '../models.dart';
 import '../services/tts_service.dart';
@@ -35,6 +36,7 @@ import 'tool_call_card.dart';
 /// Одно сообщение: пользовательское или ответ модели.
 class MessageView extends StatelessWidget {
   final ChatMessage message;
+  final String? projectId;
   final bool streaming;
   final String? imageStatus;
   final VoidCallback? onRegenerate;
@@ -46,6 +48,7 @@ class MessageView extends StatelessWidget {
   const MessageView({
     super.key,
     required this.message,
+    this.projectId,
     this.streaming = false,
     this.imageStatus,
     this.onRegenerate,
@@ -178,6 +181,14 @@ class MessageView extends StatelessWidget {
                           ),
                         );
                       },
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      iconSize: 18,
+                      color: p.muted,
+                      tooltip: 'Сохранить ответ',
+                      icon: const Icon(Icons.bookmark_border_rounded),
+                      onPressed: () => saveAnswer(context, message.content, projectId),
                     ),
                     _SpeakButton(message: message, p: p),
                     if (onRegenerate != null)

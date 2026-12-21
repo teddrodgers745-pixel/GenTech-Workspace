@@ -4,6 +4,7 @@ import 'package:sqlite3/open.dart' as sqlite;
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'workspace.dart';
+import 'project_file.dart';
 
 // Linux runtime packages often install only the versioned shared object.
 void _setupSqlite() {
@@ -23,7 +24,7 @@ class WorkspaceDatabase extends GeneratedDatabase {
   }
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
   @override
   Iterable<TableInfo<Table, dynamic>> get allTables => const [];
 
@@ -36,16 +37,28 @@ class WorkspaceDatabase extends GeneratedDatabase {
             }
           });
         },
-        onUpgrade: (_, from, to) =>
-            throw StateError('Unsupported schema $from to $to'),
+        onUpgrade: (_, from, to) async {
+          if (from != 1 || to != 2) {
+            throw StateError('Unsupported schema $from to $to');
+          }
+          await customStatement(_filesTable);
+        },
         beforeOpen: (_) async {
           await customStatement('PRAGMA foreign_keys = ON');
           await customStatement('PRAGMA secure_delete = ON');
         },
       );
 
+  static const _filesTable = '''
+    CREATE TABLE IF NOT EXISTS project_files(
+      id TEXT PRIMARY KEY NOT NULL,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, updated_ms INTEGER NOT NULL
+    )''';
+
   static const _schema = [
     'CREATE TABLE projects(id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, instructions TEXT NOT NULL)',
+    _filesTable,
     '''CREATE TABLE memories(id TEXT PRIMARY KEY NOT NULL, project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
         content TEXT NOT NULL, file_name TEXT, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)))''',
     '''CREATE TABLE chats(id TEXT PRIMARY KEY NOT NULL, header TEXT NOT NULL,
@@ -59,6 +72,13 @@ class WorkspaceDatabase extends GeneratedDatabase {
   /// Only advance the diff baseline after a successful commit.
   Map<String, ChatRecord>? _committed;
 
+  Map<String, ProjectFile> _files = {};
+
+  void _committedSnapshot(WorkspaceData data) {
+    _committed = {for (final chat in data.chats) chat.id: chat};
+    _files = {for (final file in data.files) file.id: file};
+  }
+
   Future<WorkspaceData> open(WorkspaceData Function() legacy,
       {bool alreadyMigrated = false}) async {
     final data = await transaction(() async {
@@ -67,7 +87,13 @@ class WorkspaceDatabase extends GeneratedDatabase {
       if (state == null) {
         if (alreadyMigrated)
           throw StateError('Missing workspace after migration');
-        for (final table in ['chats', 'projects', 'memories', 'messages']) {
+        for (final table in [
+          'chats',
+          'projects',
+          'memories',
+          'messages',
+          'project_files'
+        ]) {
           if ((await customSelect('SELECT 1 FROM $table LIMIT 1').get())
               .isNotEmpty) {
             throw StateError('Unexpected data without workspace marker');
@@ -93,7 +119,7 @@ class WorkspaceDatabase extends GeneratedDatabase {
       }
       return _read();
     });
-    _committed = {for (final chat in data.chats) chat.id: chat};
+    _committedSnapshot(data);
     return data;
   }
 
@@ -103,6 +129,9 @@ class WorkspaceDatabase extends GeneratedDatabase {
         await customSelect('SELECT * FROM projects ORDER BY rowid').get();
     final memories =
         await customSelect('SELECT * FROM memories ORDER BY rowid').get();
+    final files = await customSelect(
+            'SELECT * FROM project_files ORDER BY updated_ms DESC')
+        .get();
     final chats =
         await customSelect('SELECT * FROM chats ORDER BY rowid').get();
     final messages = <String, List<String>>{};
@@ -124,6 +153,16 @@ class WorkspaceDatabase extends GeneratedDatabase {
         for (final p in projects)
           Project(p.read('id'), p.read('name'),
               instructions: p.read('instructions'))
+      ],
+      files: [
+        for (final f in files)
+          ProjectFile(
+              f.read('id'),
+              f.read('project_id'),
+              ProjectFileKind.values.byName(f.read('kind')),
+              f.read('title'),
+              f.read('body'),
+              f.read('updated_ms')),
       ],
       entries: [
         for (final m in memories)
@@ -148,7 +187,7 @@ class WorkspaceDatabase extends GeneratedDatabase {
       final old = _committed;
       if (old == null) throw StateError('Workspace not open');
       await transaction(() => _write(data, old));
-      _committed = {for (final chat in data.chats) chat.id: chat};
+      _committedSnapshot(data);
     });
     _tail = task.catchError((Object _) {});
     return task;
@@ -158,7 +197,9 @@ class WorkspaceDatabase extends GeneratedDatabase {
     final ids = {for (final c in data.chats) c.id};
     final projectIds = {for (final project in data.projects) project.id};
     final entryIds = {for (final e in data.entries) e.id};
-    if (ids.length != data.chats.length ||
+    final fileIds = {for (final file in data.files) file.id};
+    if (fileIds.length != data.files.length ||
+        ids.length != data.chats.length ||
         projectIds.length != data.projects.length ||
         entryIds.length != data.entries.length ||
         ids.contains('')) throw StateError('Invalid IDs');
@@ -168,6 +209,21 @@ class WorkspaceDatabase extends GeneratedDatabase {
           name=excluded.name, instructions=excluded.instructions
           WHERE name<>excluded.name OR instructions<>excluded.instructions''',
           [p.id, p.name, p.instructions]);
+    }
+    for (final id in _files.keys.where((id) => !fileIds.contains(id))) {
+      await customStatement('DELETE FROM project_files WHERE id=?', [id]);
+    }
+    for (final f in data.files) {
+      if (identical(f, _files[f.id])) continue;
+      if (f.body.length > ProjectFile.maxSize ||
+          f.title.trim().isEmpty ||
+          !projectIds.contains(f.projectId)) throw StateError('Invalid file');
+      if (f.kind == ProjectFileKind.table) f.cells;
+      await customStatement(
+          '''INSERT INTO project_files VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+          project_id=excluded.project_id, kind=excluded.kind, title=excluded.title,
+          body=excluded.body, updated_ms=excluded.updated_ms''',
+          [f.id, f.projectId, f.kind.name, f.title, f.body, f.updatedMs]);
     }
     for (final m in data.entries) {
       await customStatement(

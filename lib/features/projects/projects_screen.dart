@@ -7,6 +7,7 @@ import 'package:gentech_core/gentech_core.dart';
 import '../../app_state.dart';
 import '../../models/chat.dart';
 import 'project_editors.dart';
+import '../files/project_files.dart';
 
 typedef ProjectTarget = ({Chat? chat, String projectId});
 
@@ -104,7 +105,7 @@ class ProjectsScreen extends StatelessWidget {
                             style:
                                 const TextStyle(fontWeight: FontWeight.w600)),
                         subtitle: Text(
-                            'Чатов ${store.chats.where((c) => c.projectId == p.id).length}  ·  В памяти ${store.memories.where((m) => m.projectId == p.id).length}'),
+                            'Чатов ${store.chats.where((c) => c.projectId == p.id).length}  ·  Файлов ${store.files.where((f) => f.projectId == p.id).length}  ·  В памяти ${store.memories.where((m) => m.projectId == p.id).length}'),
                         trailing: const Icon(Icons.chevron_right),
                         onTap: () => _open(context, p.id),
                       ))),
@@ -130,7 +131,8 @@ class ProjectDetails extends StatefulWidget {
 }
 
 class _ProjectDetailsState extends State<ProjectDetails> {
-  bool _memory = false;
+  int _tab = 0;
+  String _search = '';
   Future<void> _import() async {
     try {
       final picked = await FilePicker.platform.pickFiles(
@@ -197,6 +199,13 @@ class _ProjectDetailsState extends State<ProjectDetails> {
         final project = store.project(widget.id);
         final notes =
             store.memories.where((e) => e.projectId == widget.id).toList();
+        final used = notes
+            .where((m) => m.enabled)
+            .fold<int>(0, (n, m) => n + m.text.length);
+        final shown = notes.where((m) =>
+            _search.isEmpty ||
+            m.text.toLowerCase().contains(_search) ||
+            (m.fileName ?? '').toLowerCase().contains(_search));
         final chats =
             store.chats.where((c) => c.projectId == widget.id).toList();
         final theme = Theme.of(context);
@@ -220,7 +229,7 @@ class _ProjectDetailsState extends State<ProjectDetails> {
                           return;
                         }
                         if (await confirmRemoval(context, 'Удалить проект?',
-                            'Инструкции, записи и копии файлов проекта будут удалены. Диалоги останутся в истории без проекта.')) {
+                            'Инструкции, память и все файлы проекта будут удалены. Диалоги останутся в истории без проекта.')) {
                           await store.removeProject(project.id);
                           if (context.mounted) Navigator.pop(context);
                         }
@@ -243,18 +252,29 @@ class _ProjectDetailsState extends State<ProjectDetails> {
                           trailing: const Icon(Icons.edit_outlined),
                           onTap: () => editProject(context, project))),
                   const SizedBox(height: 16),
-                  SegmentedButton<bool>(
+                  SegmentedButton<int>(
+                      style: const ButtonStyle(
+                          padding: WidgetStatePropertyAll(
+                              EdgeInsets.symmetric(horizontal: 4))),
                       showSelectedIcon: false,
                       segments: const [
-                        ButtonSegment(value: false, label: Text('Чаты')),
-                        ButtonSegment(value: true, label: Text('Память'))
+                        ButtonSegment(
+                            value: 0, label: FittedBox(child: Text('Чаты'))),
+                        ButtonSegment(
+                            value: 1, label: FittedBox(child: Text('Файлы'))),
+                        ButtonSegment(
+                            value: 2, label: FittedBox(child: Text('Память')))
                       ],
-                      selected: {_memory},
-                      onSelectionChanged: (v) =>
-                          setState(() => _memory = v.single)),
+                      selected: {_tab},
+                      onSelectionChanged: (v) => setState(() {
+                            _tab = v.single;
+                            _search = '';
+                          })),
                   const SizedBox(height: 16),
                 ],
-                if (project != null && !_memory) ...[
+                if (project != null && _tab == 1)
+                  ProjectFiles(project.id)
+                else if (project != null && _tab == 0) ...[
                   FilledButton.icon(
                       icon: const Icon(Icons.add_comment_outlined),
                       label: const Text('Новый чат в проекте'),
@@ -293,6 +313,13 @@ class _ProjectDetailsState extends State<ProjectDetails> {
                       'С каждым запросом модель получает включённые записи. Это расходует токены. Отключение не удаляет уже отправленные данные.',
                       style:
                           theme.textTheme.bodyMedium?.copyWith(height: 1.45)),
+                  const SizedBox(height: 12),
+                  Text('Включено $used из 16 000 символов',
+                      style: theme.textTheme.labelLarge),
+                  const SizedBox(height: 6),
+                  LinearProgressIndicator(
+                      value: used / 16000,
+                      borderRadius: BorderRadius.circular(4)),
                   const SizedBox(height: 16),
                   FilledButton.icon(
                       icon: const Icon(Icons.add),
@@ -303,7 +330,18 @@ class _ProjectDetailsState extends State<ProjectDetails> {
                       label: const Text('Загрузить TXT или MD'),
                       onPressed: _import),
                   const SizedBox(height: 10),
-                  for (final e in notes)
+                  if (notes.length > 1 || _search.isNotEmpty) ...[
+                    TextField(
+                        decoration: const InputDecoration(
+                            prefixIcon: Icon(Icons.search),
+                            hintText: 'Поиск в памяти',
+                            isDense: true),
+                        onChanged: (v) =>
+                            setState(() => _search = v.trim().toLowerCase())),
+                    const SizedBox(height: 12),
+                    if (shown.isEmpty) const Text('Ничего не найдено'),
+                  ],
+                  for (final e in shown)
                     Card(
                         margin: const EdgeInsets.only(bottom: 8),
                         child: ListTile(

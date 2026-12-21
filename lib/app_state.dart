@@ -654,6 +654,7 @@ class ChatStore extends ChangeNotifier {
   final unsaved = ValueNotifier(false);
   final List<Project> projects = [];
   final List<MemoryEntry> memories = [];
+  final List<ProjectFile> files = [];
   String? _draftProject;
   String? get projectId => current == null ? _draftProject : current!.projectId;
   Project? project(String? id) => projects.where((p) => p.id == id).firstOrNull;
@@ -680,6 +681,7 @@ class ChatStore extends ChangeNotifier {
   Future<void> removeProject(String id) async {
     projects.removeWhere((p) => p.id == id);
     memories.removeWhere((e) => e.projectId == id);
+    files.removeWhere((f) => f.projectId == id);
     for (final chat in chats.where((c) => c.projectId == id)) {
       chat.projectId = null;
     }
@@ -691,6 +693,21 @@ class ChatStore extends ChangeNotifier {
   Future<void> assign(Chat chat, String? id) async {
     if (!chats.contains(chat) || (id != null && project(id) == null)) return;
     chat.projectId = id;
+    notifyListeners();
+    await save();
+  }
+
+  Future<bool> putFile(ProjectFile item) async {
+    if (project(item.projectId) == null) return false;
+    files.removeWhere((f) => f.id == item.id);
+    files.insert(0, item);
+    notifyListeners();
+    await save();
+    return !unsaved.value;
+  }
+
+  Future<void> removeFile(String id) async {
+    files.removeWhere((f) => f.id == id);
     notifyListeners();
     await save();
   }
@@ -733,6 +750,7 @@ class ChatStore extends ChangeNotifier {
       _recovering = snapshot.recovering;
       projects..clear()..addAll(snapshot.projects);
       memories..clear()..addAll(snapshot.entries);
+      files..clear()..addAll(snapshot.files);
       chats..clear()..addAll(loaded);
       cur = snapshot.current;
     } else {
@@ -756,7 +774,7 @@ class ChatStore extends ChangeNotifier {
         await db.save(WorkspaceData(
           chats: chats.map(WorkspaceHistory.encode),
           current: current?.id,
-          projects: projects, entries: memories, recovering: recovering,
+          projects: projects, entries: memories, files: files, recovering: recovering,
         ));
       } else {
         final p = await SharedPreferences.getInstance();

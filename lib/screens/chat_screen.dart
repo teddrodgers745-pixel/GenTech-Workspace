@@ -1401,6 +1401,7 @@ class ChatScreenState extends State<ChatScreen> {
                     final view = MessageView(
                       key: ValueKey(m.id),
                       message: m,
+                      projectId: chat.projectId,
                       streaming: live,
                       imageStatus: live ? mediaJobs.imageStatus(chat) : null,
                       onRegenerate: canRegen ? _regenerate : null,

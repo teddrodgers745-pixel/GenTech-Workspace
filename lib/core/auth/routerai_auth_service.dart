@@ -134,6 +134,16 @@ class RouterAiAuthService extends ChangeNotifier {
 
   String get accessToken => _accessToken ?? '';
 
+  // Keep the sign-in entry for installations that used RouterAI before 0.4.
+  bool _returning = false;
+  bool get showConnection => _returning || isAuthenticated || isAuthenticating ||
+      store.chats.any((chat) => chat.selectedModel?.connectionId == 'routerai');
+
+  Future<void> _rememberConnection() async {
+    _returning = true;
+    await storage.setString('has_used_routerai', '1');
+  }
+
   bool get isAuthenticated =>
       _status == RouterAiAuthStatus.authenticated &&
       (_accessToken != null && _accessToken!.isNotEmpty);
@@ -182,10 +192,12 @@ class RouterAiAuthService extends ChangeNotifier {
   /// Восстановление сессии при старте приложения.
   Future<void> load() async {
     try {
+      _returning = await storage.getString('has_used_routerai') == '1';
       _accessToken = await _tokenStore.readAccessToken();
       _account = await _tokenStore.readAccount();
       if (_accessToken != null && _accessToken!.isNotEmpty) {
         _status = RouterAiAuthStatus.authenticated;
+        if (!_returning) await _rememberConnection();
         if (settings.apiKey.trim().isEmpty) applyToSettings();
         notifyListeners();
         _syncCatalog(_accessToken!);
@@ -570,6 +582,7 @@ class RouterAiAuthService extends ChangeNotifier {
     );
 
     await _tokenStore.saveTokens(accessToken: accessToken);
+    await _rememberConnection();
     await _tokenStore.saveAccount(_account!);
     applyToSettings();
     await _updateActivePreset(accessToken);

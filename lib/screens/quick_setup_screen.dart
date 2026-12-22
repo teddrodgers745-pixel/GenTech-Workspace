@@ -35,7 +35,7 @@ class _ProviderInfo {
 class _QuickSetupScreenState extends State<QuickSetupScreen> {
   static const String _sourceName = 'Polza AI';
   static const String _providerId = 'polza';
-  static const String _defaultBaseUrl = 'https://api.polza.ai/v1';
+  static const String _defaultBaseUrl = 'https://polza.ai/api/v1';
 
   /// Автоматические варианты выбора провайдера (всегда в начале списка).
   static const List<String> _autoProviderOptions = <String>[

@@ -24,6 +24,7 @@ import '../core/utils/reasoning_mapper.dart';
 import '../core/models/gen_error_mapper.dart';
 import '../core/models/message_part.dart';
 import '../features/chat/widgets/error_bubble.dart';
+import '../features/chat/widgets/response_summary.dart';
 import '../features/files/project_files.dart';
 import '../features/gallery/artifacts_gallery_screen.dart';
 import '../models.dart';
@@ -40,6 +41,7 @@ class MessageView extends StatelessWidget {
   final bool streaming;
   final String? imageStatus;
   final VoidCallback? onRegenerate;
+  final VoidCallback? onContinue;
 
   /// Части сообщения (ImagePart/VideoPart) для прямого отображения.
   /// По умолчанию пусто: обычные сообщения рендерятся как раньше.
@@ -52,6 +54,7 @@ class MessageView extends StatelessWidget {
     this.streaming = false,
     this.imageStatus,
     this.onRegenerate,
+    this.onContinue,
     this.parts = const <MessagePart>[],
   });
 
@@ -143,7 +146,11 @@ class MessageView extends StatelessWidget {
                 ),
               ..._partsWidgets(p),
               ..._contentWidgets(message.content),
-              ..._costWidgets(p),
+              if (!streaming && message.requestedModel.isNotEmpty)
+                ResponseSummary(message,showCost:settings.showCost,
+                    currency:settings.currency,onContinue:onContinue)
+              else
+                ..._costWidgets(p),
               ..._sourcesWidgets(p),
               if (imageStatus != null && message.content.isEmpty)
                 Padding(

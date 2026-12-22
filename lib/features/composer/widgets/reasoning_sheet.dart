@@ -89,9 +89,11 @@ class _ReasoningSheetState extends State<_ReasoningSheet> {
     if (widget.suggestedEfforts && id == 'off') return 'Уровень выбирает провайдер';
     switch (id.toLowerCase()) {
       case 'off':
-        return 'Размышления выключены (в запрос уходит none)';
+        return 'Размышления выключены';
       case 'none':
         return 'Размышления выключены (none)';
+      case 'minimal':
+        return 'Минимальное усилие перед ответом';
       case 'low':
         return 'Небольшое размышление перед ответом';
       case 'medium':

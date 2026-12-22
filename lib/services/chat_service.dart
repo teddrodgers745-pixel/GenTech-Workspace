@@ -4,10 +4,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
-import '../core/auth/polza_auth_service.dart';
+import '../core/providers/polza_api.dart';
 import '../core/providers/heuristic_rules.dart';
 import '../core/providers/model_catalog_adapter.dart';
 import '../core/search/search_controller.dart';
@@ -29,6 +28,7 @@ class StreamChunk {
   final String? toolStatus;
   final String? toolResult;
   final Map<String, dynamic>? usage;
+  final String? finishReason, responseModel;
   final List<String> sources;
 
   const StreamChunk(
@@ -39,6 +39,7 @@ class StreamChunk {
     this.toolStatus,
     this.toolResult,
     this.usage,
+    this.finishReason, this.responseModel,
     this.sources = const <String>[],
   });
 }
@@ -73,13 +74,11 @@ class ChatServiceException implements Exception {
   final String message;
   final int? statusCode;
   final String url;
-  final String tokenPrefix;
 
   ChatServiceException(
     this.message, {
     this.statusCode,
     this.url = '',
-    this.tokenPrefix = '',
   });
 
   @override
@@ -112,13 +111,17 @@ class _RoundResult {
   final String reasoning;
   final List<_ToolCall> toolCalls;
   final Map<String, dynamic>? usage;
+  final String? finishReason, responseModel;
   final List<String> sources;
+
+  bool get incomplete => const {'length','error','content_filter','interrupted'}.contains(finishReason);
 
   const _RoundResult(
     this.content,
     this.reasoning,
     this.toolCalls, {
     this.usage,
+    this.finishReason, this.responseModel,
     this.sources = const <String>[],
   });
 }
@@ -198,7 +201,11 @@ class ChatService {
     ];
   }
 
-  static const Duration _apiTimeout = Duration(seconds: 60);
+  static Duration responseTimeout({required bool polza, String? effort}) {
+    if (!polza) return const Duration(seconds:60);
+    return const {'high','xhigh','max'}.contains(effort)
+        ? const Duration(minutes:10) : const Duration(minutes:5);
+  }
   static const Duration _toolTimeout = Duration(seconds: 30);
 
   http.Client? _client;
@@ -267,13 +274,13 @@ class ChatService {
       final res = holder.result;
       if (res == null) return;
 
-      if (res.toolCalls.isEmpty) {
+      if (res.toolCalls.isEmpty || res.incomplete) {
         if (!effectiveStream) {
           yield StreamChunk(
             res.content,
             res.reasoning,
             usage: res.usage,
-            sources: res.sources,
+            sources: res.sources, finishReason:res.finishReason, responseModel:res.responseModel,
           );
         }
         return;
@@ -390,7 +397,7 @@ class ChatService {
         res.content,
         res.reasoning,
         usage: res.usage,
-        sources: res.sources,
+        sources: res.sources, finishReason:res.finishReason, responseModel:res.responseModel,
       );
     }
   }
@@ -445,7 +452,7 @@ class ChatService {
       (chunk) {
         if (out.isClosed) return;
         if (chunk.toolName != null ||
-            chunk.usage != null ||
+            chunk.usage != null || chunk.finishReason != null || chunk.responseModel != null ||
             chunk.sources.isNotEmpty) {
           // Metadata is forwarded without text; text and reasoning have
           // their own delivery paths below.
@@ -455,7 +462,7 @@ class ChatService {
             toolStatus: chunk.toolStatus,
             toolResult: chunk.toolResult,
             usage: chunk.usage,
-            sources: chunk.sources,
+            sources: chunk.sources, finishReason:chunk.finishReason, responseModel:chunk.responseModel,
           ));
         }
         if (chunk.reasoning.isNotEmpty) {
@@ -465,6 +472,8 @@ class ChatService {
       },
       onError: (Object e) {
         if (out.isClosed) return;
+        final rest = pacer.flush();
+        if (rest.isNotEmpty) out.add(StreamChunk(rest, ''));
         out.addError(e);
         cleanup();
         out.close();
@@ -524,10 +533,6 @@ class ChatService {
       ModelCatalogAdapter.providerIdFromBaseUrl(baseUrl) == 'routerai' ||
       baseUrl.trim().toLowerCase().contains('routerai');
 
-  static bool _isPolza(String baseUrl) =>
-      ModelCatalogAdapter.providerIdFromBaseUrl(baseUrl) == 'polza' ||
-      baseUrl.trim().toLowerCase().contains('polza.ai');
-
   /// Признак «reasoning обязателен» (mandatory: true) из каталога Polza.
   ///
   /// Задача 2б прокидывает сюда поле из ActiveModelCapabilities
@@ -551,26 +556,9 @@ class ChatService {
     final effort = (reasoningEffort ?? '').trim().toLowerCase();
     if (effort.isEmpty) return const <String, dynamic>{};
 
-    if (_isPolza(baseUrl)) {
-      // Polza принимает reasoning.effort как есть, без ремаппинга:
-      // low остаётся low, xhigh/max — как есть, неизвестное значение
-      // тоже не подменяется и не блокируется (провайдер решает сам).
-      // Верхнеуровневый reasoning_effort Polza игнорирует — отправляем
-      // объект {"reasoning": {"effort": ...}}.
-      if (effort == 'off' || effort == 'none') {
-        // Если каталог объявил reasoning обязательным (mandatory: true),
-        // отключить его нельзя — блок не отправляется вовсе.
-        if (_reasoningMandatoryFor(model)) {
-          return const <String, dynamic>{};
-        }
-        // none — легальное значение: «рассуждения отключены».
-        return <String, dynamic>{
-          'reasoning': <String, dynamic>{'effort': 'none'},
-        };
-      }
-      return <String, dynamic>{
-        'reasoning': <String, dynamic>{'effort': effort},
-      };
+    if (PolzaApi.matches(baseUrl)) {
+      final config = PolzaApi.reasoning(model, effort, mandatory:_reasoningMandatoryFor(model));
+      return {if (config.isNotEmpty) 'reasoning':config};
     }
 
     if (effort == 'off' || effort == 'none') {
@@ -595,80 +583,6 @@ class ChatService {
   }
 
   Stream<StreamChunk> _round({
-    required String baseUrl,
-    required String apiKey,
-    required String model,
-    required List<Map<String, dynamic>> history,
-    required bool stream,
-    double? temperature,
-    String? reasoningEffort,
-    required List<Tool> tools,
-    required _RoundHolder holder,
-  }) async* {
-    final searchRequested = _pendingSearch.active;
-    final normalizedEffort = (reasoningEffort ?? '').trim().toLowerCase();
-    final canRetry = _isRouterAI(baseUrl) &&
-        (normalizedEffort == 'high' || normalizedEffort == 'max');
-    try {
-      await for (final chunk in _roundOnce(
-        baseUrl: baseUrl,
-        apiKey: apiKey,
-        model: model,
-        history: history,
-        stream: stream,
-        temperature: temperature,
-        reasoningEffort: reasoningEffort,
-        tools: tools,
-        holder: holder,
-      )) {
-        yield chunk;
-      }
-    } on ChatServiceException catch (e) {
-      if (canRetry && !searchRequested && e.statusCode == 400 && !_wasCancelled) {
-        yield* _roundOnce(
-          baseUrl: baseUrl,
-          apiKey: apiKey,
-          model: model,
-          history: history,
-          stream: stream,
-          temperature: temperature,
-          reasoningEffort: 'high',
-          tools: tools,
-          holder: holder,
-        );
-        return;
-      }
-      if (e.statusCode == 401 &&
-          !_wasCancelled &&
-          baseUrl.trim().toLowerCase().contains('polza.ai')) {
-        debugPrint('[auth] polza 401: logout, нужен повторный вход');
-        try {
-          await polzaAuth.logout();
-        } catch (_) {}
-      }
-      rethrow;
-    }
-    if (!canRetry || _wasCancelled) return;
-    final res = holder.result;
-    if (res == null) return;
-    final isEmpty = res.content.trim().isEmpty &&
-        res.reasoning.trim().isEmpty &&
-        res.toolCalls.isEmpty;
-    if (!isEmpty) return;
-    yield* _roundOnce(
-      baseUrl: baseUrl,
-      apiKey: apiKey,
-      model: model,
-      history: history,
-      stream: stream,
-      temperature: temperature,
-      reasoningEffort: 'high',
-      tools: tools,
-      holder: holder,
-    );
-  }
-
-  Stream<StreamChunk> _roundOnce({
     required String baseUrl,
     required String apiKey,
     required String model,
@@ -722,7 +636,7 @@ class ChatService {
         if (tools.isNotEmpty) 'tools': _toolsPayload(tools),
       };
 
-      final droppedParams = <String>{};
+
       final cleanKey = apiKey
           .trim()
           .replaceFirst(RegExp(r'^Bearer\s+', caseSensitive: false), '');
@@ -734,45 +648,29 @@ class ChatService {
       final firstReq = http.Request('POST', uri)
         ..headers.addAll(requestHeaders);
       firstReq.body = jsonEncode(bodyMap);
-      var resp = await client.send(firstReq).timeout(_apiTimeout);
-      String? resp400Body;
-      if (resp.statusCode == 400) {
-        final errBody = await resp.stream.bytesToString();
-        final param = _invalidParamFrom400(errBody);
-        if (param != null && !search.fields.containsKey(param) && droppedParams.add(param)) {
-          debugPrint("[retry] dropped param '$param' after 400");
-          bodyMap.remove(param);
-          final retryReq = http.Request('POST', uri)
-            ..headers.addAll(requestHeaders);
-          retryReq.body = jsonEncode(bodyMap);
-          resp = await client.send(retryReq).timeout(_apiTimeout);
-        } else {
-          resp400Body = errBody;
-        }
-      }
+      // Never replay a paid turn or drop the selected settings on HTTP 400.
+      final timeout=responseTimeout(polza:PolzaApi.matches(base),effort:reasoningEffort);
+      final resp = await client.send(firstReq).timeout(timeout);
       if (resp.statusCode != 200) {
-        final body = resp400Body ??
-            await resp.stream.bytesToString();
-        final cond = cleanKey.length > 8;
-        final tokenPrefix = cond
-            ? '${cleanKey.substring(0, 8)}'
-                '...${cleanKey.substring(cleanKey.length - 8)}'
-            : 'SHORT...';
-        throw ChatServiceException(
-          _describeError(
-            resp.statusCode,
-            body,
-            baseUrl: base,
-            tokenPrefix: tokenPrefix,
-          ),
-          statusCode: resp.statusCode,
-          url: '$base/chat/completions',
-          tokenPrefix: tokenPrefix,
-        );
+        final body = await resp.stream.bytesToString().timeout(timeout);
+        final safeBody = cleanKey.isEmpty ? body : body.replaceAll(cleanKey, '[скрыто]');
+        throw ChatServiceException(_describeError(resp.statusCode,safeBody),
+            statusCode:resp.statusCode,url:'$base/chat/completions');
       }
 
+      String? finish, responseModel;
+      void metadata(Map<String,dynamic> json) {
+        final model = json['model'];
+        if(model is String && model.isNotEmpty && model.length<=200) responseModel=model;
+        final choices=json['choices'];
+        if(choices is List && choices.isNotEmpty && choices.first is Map){
+          final reason=choices.first['finish_reason'];
+          if(reason is String && reason.isNotEmpty && reason.length<=64) finish=reason;
+        }
+        if(json['error']!=null)finish='error';
+      }
       if (!stream) {
-        final body = await resp.stream.bytesToString();
+        final body = await resp.stream.bytesToString().timeout(timeout);
         String content = '';
         String reasoning = '';
         List<_ToolCall> calls = const <_ToolCall>[];
@@ -780,6 +678,7 @@ class ChatService {
         final sources = <String>[];
         try {
           final j = jsonDecode(body) as Map<String, dynamic>;
+          metadata(j);
           final choices = j['choices'] as List?;
           if (choices != null && choices.isNotEmpty) {
             final msg = (choices[0] as Map)['message'] as Map?;
@@ -803,19 +702,21 @@ class ChatService {
             sources.addAll(_sourcesFrom(msg?['annotations']));
           }
           usage = _usageOf(j['usage']);
-        } catch (_) {}
+        } catch (_) { finish='error'; }
+        if(content.isEmpty && calls.isEmpty && (finish==null||finish=='stop'))finish='empty';
         holder.result = _RoundResult(
           content,
           reasoning,
           calls,
           usage: usage,
-          sources: _dedupSources(sources),
+          sources: _dedupSources(sources),finishReason:finish,responseModel:responseModel,
         );
         return;
       }
 
       final lines =
-          resp.stream.transform(utf8.decoder).transform(const LineSplitter());
+          resp.stream.timeout(timeout).transform(utf8.decoder).transform(const LineSplitter());
+      var done=false, damaged=false;
       var content = '';
       var reasoning = '';
       Map<String, dynamic>? usage;
@@ -825,9 +726,11 @@ class ChatService {
         if (!line.startsWith('data:')) continue;
         final data = line.substring(5).trim();
         if (data.isEmpty) continue;
-        if (data == '[DONE]') break;
+        if (data == '[DONE]') { done=true;break; }
         try {
           final json = jsonDecode(data) as Map<String, dynamic>;
+          metadata(json);
+          if(json['error']!=null)break;
           final rawUsage = json['usage'];
           if (rawUsage is Map) {
             usage = _usageOf(rawUsage);
@@ -883,9 +786,11 @@ class ChatService {
             }
           }
         } catch (_) {
-          // Битая строка потока: пропускаем.
+          damaged=true;
         }
       }
+      if (damaged || (!done && finish==null)) finish='interrupted';
+      if (content.isEmpty && builders.isEmpty && (finish==null||finish=='stop')) finish='empty';
       holder.result = _RoundResult(
         content,
         reasoning,
@@ -894,9 +799,13 @@ class ChatService {
             if (b.isMeaningful) b.build(),
         ],
         usage: usage,
-        sources: _dedupSources(sources),
+        sources: _dedupSources(sources),finishReason:finish,responseModel:responseModel,
       );
-      if (usage != null) yield StreamChunk('', '', usage: usage);
+      final intermediate = holder.result!.toolCalls.isNotEmpty && !holder.result!.incomplete;
+      if (usage != null || !intermediate && (finish!=null || responseModel!=null)) {
+        yield StreamChunk('', '', usage:usage,finishReason:intermediate ? null : finish,
+            responseModel:intermediate ? null : responseModel);
+      }
       final deduped = _dedupSources(sources);
       if (deduped.isNotEmpty) {
         yield StreamChunk('', '', sources: deduped);
@@ -1162,53 +1071,11 @@ class ChatService {
 
   String _scalar(Object? v) => v?.toString() ?? '';
 
-  static String? _invalidParamFrom400(String body) {
-    var raw = body;
-    try {
-      final j = jsonDecode(body);
-      if (j is Map) {
-        final err = j['error'];
-        if (err is Map) {
-          final md = err['metadata'];
-          final mdRaw = md is Map ? md['raw'] : null;
-          if (mdRaw is String && mdRaw.trim().isNotEmpty) {
-            raw = mdRaw;
-          } else if (err['message'] is String) {
-            raw = err['message'] as String;
-          }
-        } else if (j['message'] is String) {
-          raw = j['message'] as String;
-        }
-      }
-    } catch (_) {}
-    final s = raw.trim();
-    if (s.isEmpty) return null;
-    final patterns = <RegExp>[
-      RegExp(r'The parameter `(\w+)` specified'),
-      RegExp(r'''invalid.*parameter.*['"](\w+)['"]''', caseSensitive: false),
-      RegExp(r'''Unknown.*parameter:?\s*['"]?(\w+)''', caseSensitive: false),
-    ];
-    for (final re in patterns) {
-      final m = re.firstMatch(s);
-      final name = m?.group(1);
-      if (name != null && name.isNotEmpty) return name;
-    }
-    return null;
-  }
-
-  String _describeError(
-    int code,
-    String body, {
-    String baseUrl = '',
-    String tokenPrefix = '',
-  }) {
-    if (code == 401) {
-      return 'Ошибка авторизации (401). URL: $baseUrl/chat/completions. '
-          'Токен: $tokenPrefix';
-    }
+  String _describeError(int code, String body) {
+    if (code == 401) return 'Ошибка авторизации (401). Проверьте подключение и ключ.';
     switch (code) {
       case 402:
-        return 'Недостаточно средств на балансе (402).';
+        return 'Проверьте доступный баланс и лимит ключа (402).';
       case 429:
         return 'Слишком много запросов (429). Подождите немного.';
     }

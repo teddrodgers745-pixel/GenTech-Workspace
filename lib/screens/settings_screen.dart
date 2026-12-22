@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app_state.dart';
+import '../core/auth/routerai_auth_service.dart';
 import '../features/workspace/workspace_links.dart';
 import '../core/storage.dart';
 import '../core/utils/currency_format.dart';
@@ -251,7 +252,7 @@ class SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([settings, settings.fontSizeN, presets]),
+      listenable: Listenable.merge([settings, settings.fontSizeN, presets, routerAiAuth]),
       builder: (context, _) {
         final p = settings.palette;
         return Scaffold(
@@ -290,7 +291,9 @@ class SettingsScreenState extends State<SettingsScreen> {
   Widget _overview(Palette p) {
     final model = settings.currentModelId;
     final descriptions = {
-      SettingsArea.connections: 'Polza AI, RouterAI и ручной ввод API',
+      SettingsArea.connections: routerAiAuth.showConnection
+          ? 'Polza AI, RouterAI и ручной ввод API'
+          : 'Polza AI и ручной ввод API',
       SettingsArea.profiles:
           presets.active?.name ?? 'Выбор модели и системные инструкции',
       SettingsArea.appearance:
@@ -343,7 +346,7 @@ class SettingsScreenState extends State<SettingsScreen> {
   List<Widget> _controls(SettingsArea area, Palette p) => switch (area) {
         SettingsArea.connections => [
             const PolzaAuthSection(),
-            const RouterAiAuthSection(),
+            if (routerAiAuth.showConnection) const RouterAiAuthSection(),
             const GlobalConnectionSection(),
           ],
         SettingsArea.profiles => [

@@ -70,11 +70,12 @@ class _TextChatInputState extends State<TextChatInput> {
 
   static const double _radius = 18;
 
-  /// Фоны и цвета иконок/текста капсулы для каждого из шести уровней
+  /// Фоны и цвета иконок/текста капсулы для каждого из семи уровней
   /// ([ReasoningLevel]): off — серый, low — голубой, medium — зелёный,
   /// high — красно-жёлтый (огонь), xhigh — красный, max — фиолетовый.
   static const List<Color> _reasoningFills = <Color>[
     Color(0xFF3A3733), // off — серый
+    Color(0xFF153D3A), // minimal
     Color(0xFF1A3A54), // low — голубой
     Color(0xFF1B4332), // medium — зелёный
     Color(0xFF5A2612), // high — красно-жёлтый (огонь)
@@ -84,6 +85,7 @@ class _TextChatInputState extends State<TextChatInput> {
 
   static const List<Color> _reasoningLevelColors = <Color>[
     Color(0xFF9E9E9E), // off — серый
+    Color(0xFF5AD6C2), // minimal
     Color(0xFF38BDF8), // low — голубой
     Color(0xFF4ADE80), // medium — зелёный
     Color(0xFFFFAB40), // high — красно-жёлтый (огонь)

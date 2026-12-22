@@ -14,6 +14,7 @@ import '../models/model_info.dart';
 import '../models/model_presets.dart';
 import '../models/param_spec.dart';
 import '../providers/heuristic_rules.dart';
+import '../providers/polza_api.dart';
 import 'curated_parameter_catalog.dart';
 import 'generation_capability_resolver.dart';
 import 'model_type_override_store.dart';
@@ -736,7 +737,7 @@ class ActiveModelController extends ChangeNotifier {
       }
     }
     final d = defaultEffort.trim();
-    if (d.isNotEmpty) return d;
+    if (d.isNotEmpty && levels.contains(d)) return d;
     if (levels.isNotEmpty) {
       final first = levels.first.trim();
       if (first.isNotEmpty) return first;
@@ -869,6 +870,8 @@ class ActiveModelController extends ChangeNotifier {
     var reasoningSource = 'прежние резолверы';
 
     if (isText) {
+      final polza = cid != null && providerCatalog.isPolza(cid);
+      if (polza) supportsReasoning = false;
       if (supportsReasoning) {
         final (levels, def, none) = await _reasoningLevelsFor(norm);
         reasoningLevels = levels;
@@ -897,7 +900,7 @@ class ActiveModelController extends ChangeNotifier {
                 'каталог (${entry.capabilitiesSource}), уровни не перечислены';
           }
           final def = r.defaultEffort.trim();
-          if (def.isNotEmpty) reasoningDefault = def;
+          reasoningDefault = def;
           reasoningNoneAllowed = !r.mandatory;
         } else if (entry.reasoningCapabilityKnown == true) {
           supportsReasoning = true;
@@ -918,6 +921,10 @@ class ActiveModelController extends ChangeNotifier {
     }
     if (token != _resolveToken) return;
 
+    if (cid != null && providerCatalog.isPolza(cid) && PolzaApi.hasEffortAlias(modelId)) {
+      supportsReasoning = false;
+      reasoningLevels = const [];
+    }
     // Согласование выбора: сохранённое остаётся, если модель его поддерживает;
     // иначе default_effort каталога; иначе первый допустимый.
     final savedReasoning = settings.reasoningForModel(modelId);

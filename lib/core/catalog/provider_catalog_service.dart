@@ -2,6 +2,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import '../providers/polza_api.dart';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -441,7 +442,7 @@ class ProviderCatalogService extends ChangeNotifier {
       final key = _keyOf(connection.apiKey);
       if (key.isNotEmpty) headers['Authorization'] = 'Bearer $key';
 
-      final resp = await client.get(uri, headers: headers).timeout(_timeout);
+      final resp = await client.get(PolzaApi.catalog(uri), headers: headers).timeout(_timeout);
       if (resp.statusCode < 200 || resp.statusCode >= 300) {
         debugPrint(
           '[caps] $cid: HTTP ${resp.statusCode}, использую прежний кэш',
@@ -452,7 +453,7 @@ class ProviderCatalogService extends ChangeNotifier {
         );
       }
 
-      final entries = parseCatalogResponse(resp.body, connection);
+      final entries = parseCatalogResponse(utf8.decode(resp.bodyBytes), connection);
       if (entries.isEmpty) {
         debugPrint('[caps] $cid: пустой список моделей, TTL не сдвигаю');
         return CatalogSyncResult(
@@ -827,7 +828,8 @@ class ProviderCatalogService extends ChangeNotifier {
     var source = entry.capabilitiesSource;
     var refUsed = false;
 
-    if (!_isKnownProviderConnection(connectionId, entry) &&
+    final polza = isPolza(connectionId);
+    if (!polza && !_isKnownProviderConnection(connectionId, entry) &&
         _needsReference(entry)) {
       try {
         await openRouterReference.loadCache();
@@ -861,7 +863,7 @@ class ProviderCatalogService extends ChangeNotifier {
     }
     if (entry.type.isEmpty ||
         (entry.reasoning == null && entry.reasoningUnknown)) {
-      entry = _applyFallback(entry, rawId);
+      entry = _applyFallback(entry, rawId, inferReasoning: !polza);
     }
     final rState = entry.reasoning != null
         ? 'задан'
@@ -875,6 +877,9 @@ class ProviderCatalogService extends ChangeNotifier {
 
   static String _upgradedSource(String current, String candidate) =>
       current == CatalogSources.fallback ? candidate : current;
+
+  bool isPolza(String connectionId) => connectionId == 'polza' ||
+      PolzaApi.matches(_connectionForId(connectionId)?.baseUrl ?? '');
 
   bool _isKnownProviderConnection(String connectionId, CatalogEntry e) {
     final ids = <String>{
@@ -980,7 +985,7 @@ class ProviderCatalogService extends ChangeNotifier {
     }
   }
 
-  static CatalogEntry _applyFallback(CatalogEntry e, String rawModelId) {
+  static CatalogEntry _applyFallback(CatalogEntry e, String rawModelId, {required bool inferReasoning}) {
     var type = e.type;
     if (type.isEmpty) {
       final route =
@@ -997,7 +1002,7 @@ class ProviderCatalogService extends ChangeNotifier {
     var reasoning = e.reasoning;
     var unknown = e.reasoningUnknown;
     // Keep an explicit capability flag separate from actual effort metadata.
-    if (reasoning == null && unknown && e.reasoningCapabilityKnown == null) {
+    if (inferReasoning && reasoning == null && unknown && e.reasoningCapabilityKnown == null) {
       reasoning = const CatalogReasoning(
         levels: _defaultReasoningLevels,
       );

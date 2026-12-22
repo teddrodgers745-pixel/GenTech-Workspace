@@ -3,7 +3,7 @@
 /// Канонические уровни размышлений (Reasoning Effort) в порядке
 /// возрастания: от выключенного до максимального.
 const List<String> kCanonicalReasoningLevels = <String>[
-  'off', 'low', 'medium', 'high', 'xhigh', 'max',
+  'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max',
 ];
 
 /// Нормализует уровни reasoning к каноническому виду.
@@ -16,6 +16,7 @@ const List<String> kCanonicalReasoningLevels = <String>[
 List<String> normalizeReasoningLevels(
   List<String> raw, {
   bool mandatory = false,
+  bool preserveMinimal = false,
 }) {
   final out = <String>[];
   for (final v in raw) {
@@ -26,7 +27,7 @@ List<String> normalizeReasoningLevels(
       case 'none':
         mapped = 'off';
       case 'minimal':
-        mapped = 'low';
+        mapped = preserveMinimal ? 'minimal' : 'low';
       case 'off':
       case 'low':
       case 'medium':

@@ -4,6 +4,7 @@ import 'dart:convert';
 
 import '../catalog_entry.dart';
 import 'reasoning_levels.dart';
+import '../../providers/polza_api.dart';
 
 /// Терпимый парсер каталога моделей Polza (GET {baseUrl}/models).
 ///
@@ -165,6 +166,10 @@ abstract final class PolzaParser {
       maxCompletionTokens: maxOut,
       reasoning: reasoning,
       reasoningUnknown: reasoningUnknown,
+      reasoningCapabilityKnown: reasoning != null ||
+          (reasoningUnknown && (supportedParams.contains('reasoning_effort') ||
+            asMap(asMap(topProvider?['capabilities'])?['reasoning_effort'])?['status']=='supported'))
+          ? true : reasoningUnknown ? null : false,
       supportedParams: supportedParams,
       supportsTools: supportsTools,
       aspectRatios: media.aspectRatios,
@@ -210,8 +215,12 @@ abstract final class PolzaParser {
     final modelReasoning = asMap(modelRaw);
     final marker = tpRaw == true || modelRaw == true;
 
-    // Уровни собираем из ВСЕХ источников сразу: модель, top_provider,
-    // parameters, capabilities провайдера и плоские списки записи.
+    // Different routes can have incompatible settings. Prefer the selected
+    // top provider over a union of options from unrelated routes.
+    final caps = asMap(topProvider?['capabilities']);
+    final status = asMap(caps?['reasoning_effort'])?['status'];
+    final toggle = asMap(caps?['reasoning_toggle'])?['status'];
+    if (status == 'rejected' || status == 'ignored') return (null, false);
     final efforts = <String>[];
     void addAll(List<String> values) {
       for (final v in values) {
@@ -229,9 +238,13 @@ abstract final class PolzaParser {
       if (c == null) continue;
       addAll(effortValues(c));
     }
-    addAll(capabilityEfforts(topProvider));
-    addAll(providerEfforts(m));
-    addAll(asStrList(
+    final verified = capabilityEfforts(topProvider);
+    if (verified.isNotEmpty) {
+      efforts.clear();
+      addAll(verified);
+    }
+    if (topProvider == null && efforts.isEmpty) addAll(providerEfforts(m));
+    if (efforts.isEmpty) addAll(asStrList(
       m['supported_reasoning_efforts'] ??
           m['supported_efforts'] ??
           m['reasoning_efforts'],
@@ -247,18 +260,27 @@ abstract final class PolzaParser {
               m['default_reasoning_effort'],
         ) ??
         '';
-    final mandatory = modelReasoning?['mandatory'] == true ||
+    final mandatory = toggle == 'ignored' || toggle == 'rejected' ||
+        modelReasoning?['mandatory'] == true ||
         modelReasoning?['required'] == true ||
         tpReasoning?['mandatory'] == true ||
         tpReasoning?['required'] == true ||
         paramReasoning?['mandatory'] == true ||
         paramReasoning?['required'] == true;
 
+    if (toggle == 'supported' && !mandatory && efforts.isNotEmpty) addAll(['none']);
+    final adaptive = PolzaApi.adaptive(asStr(m['id']) ?? '');
+    if (adaptive) {
+      efforts.removeWhere((v) => !PolzaApi.adaptiveLevels.contains(v) && !{'none','off'}.contains(v));
+      if (efforts.isEmpty) addAll(PolzaApi.adaptiveLevels.toList());
+    }
+    final preferred = def == 'minimal' ? def : normalizeReasoningEffort(def);
     if (efforts.isNotEmpty) {
+      final levels = normalizeReasoningLevels(efforts, mandatory: mandatory, preserveMinimal:true);
       return (
         CatalogReasoning(
-          levels: normalizeReasoningLevels(efforts, mandatory: mandatory),
-          defaultEffort: normalizeReasoningEffort(def),
+          levels: levels,
+          defaultEffort: levels.contains(preferred) ? preferred : '',
           mandatory: mandatory,
         ),
         false,
@@ -270,17 +292,17 @@ abstract final class PolzaParser {
       return (
         CatalogReasoning(
           levels: normalizeReasoningLevels(
-            <String>[def],
+            <String>[def], preserveMinimal:true,
             mandatory: mandatory,
           ),
-          defaultEffort: normalizeReasoningEffort(def),
+          defaultEffort: preferred,
           mandatory: mandatory,
         ),
         false,
       );
     }
 
-    final declared = modelReasoning != null ||
+    final declared = status == 'supported' || modelReasoning != null ||
         tpReasoning != null ||
         paramReasoning != null ||
         marker;
@@ -317,7 +339,7 @@ abstract final class PolzaParser {
     final caps = asMap(provider?['capabilities']);
     if (caps == null) return const <String>[];
     final re = asMap(caps['reasoning_effort']);
-    if (re == null) return const <String>[];
+    if (re == null || re['status']=='rejected' || re['status']=='ignored') return const <String>[];
     return asStrList(re['values']);
   }
 

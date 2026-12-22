@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../app_state.dart';
 import '../core/auth/polza_auth_service.dart';
+import '../core/providers/polza_api.dart';
 import '../core/models/active_model_capabilities.dart';
 import '../core/storage.dart';
 import '../core/mcp_registry.dart';
@@ -1108,18 +1109,34 @@ class ChatScreenState extends State<ChatScreen> {
     return (manual: manual, connectors: connectors);
   }
 
+  Future<void> _continueReply(Chat chat, ChatMessage last) async {
+    if (_streaming || _preparing || store.current != chat || chat.messages.lastOrNull != last) return;
+    if (chatConfig().apiKey.isEmpty || store.model.modelId.isEmpty || _activeModel.current.kind != ActiveModelKind.text) {
+      _snack('Выберите подключённую текстовую модель.');
+      return;
+    }
+    chat.messages.add(ChatMessage(id:newId(), role:'user',
+        content:'Продолжи с места обрыва предыдущего ответа без повтора уже написанного.'));
+    _atBottom = true;
+    _userScrolledUp = false;
+    await _runCompletion(chat);
+  }
+
   Future<void> _runCompletion(Chat chat, {dynamic userApiContent}) async {
-    final reply = ChatMessage(id: newId(), role: 'assistant');
+    final cfg = chatConfig();
+    final caps = _activeModel.current;
+    final level = settings.reasoningLevel;
+    final polza = PolzaApi.matches(cfg.baseUrl);
+    final selectable = caps.reasoning && caps.modelId==cfg.model && caps.reasoningLevels.contains(level);
+    final String? reasoningEffort = !selectable ? null : level != 'off' ? level :
+        (polza && !caps.suggestedEfforts && caps.reasoningNoneAllowed ? 'off' : null);
+    final reply = ChatMessage(id: newId(), role: 'assistant',requestedModel:cfg.model,
+        providerHost:Uri.tryParse(cfg.baseUrl)?.host??'',reasoningEffort:reasoningEffort??'');
     chat.messages.add(reply);
     setState(() => _textStreaming = true);
     store.touch(chat);
     _toEnd();
 
-    final cfg = chatConfig();
-    final rawLvl = ReasoningMapper.fromId(settings.reasoningLevel);
-    final lvl = _activeModel.current.reasoning ? rawLvl : ReasoningLevel.off;
-    final String? reasoningEffort =
-        lvl == ReasoningLevel.off ? null : lvl.name;
     final search = SearchPlan.resolve(
       baseUrl: cfg.baseUrl, model: cfg.model,
       configured: settings.searchMode, toolModel: settings.searchToolModel,
@@ -1184,6 +1201,8 @@ class ChatScreenState extends State<ChatScreen> {
           _scheduleUi();
           continue;
         }
+        if(ch.finishReason!=null)reply.finishReason=ch.finishReason!;
+        if(ch.responseModel!=null)reply.responseModel=ch.responseModel!;
         reply.content += ch.content;
         reply.reasoning += ch.reasoning;
         if (ch.usage != null) roundUsage.add(ch.usage!);
@@ -1199,11 +1218,15 @@ class ChatScreenState extends State<ChatScreen> {
     _uiTimer?.cancel();
     _uiTimer = null;
     final err = genError;
-    if (err != null) {
+    if (_chatService.wasCancelled && reply.content.isNotEmpty) {
+      reply.finishReason='cancelled';
+    } else if(err!=null && reply.content.isNotEmpty) {
+      reply.finishReason='interrupted';
+    } else if (err != null) {
       reply
         ..errorCode = err.code
         ..errorText = GenErrorMapper.detailsOf(err);
-    } else if (reply.content.isEmpty && reply.reasoning.isEmpty) {
+    } else if (!reply.unfinished && reply.content.isEmpty && reply.reasoning.isEmpty) {
       chat.messages.remove(reply);
     }
     // A denied tool request can still have a billed model round.
@@ -1223,7 +1246,7 @@ class ChatScreenState extends State<ChatScreen> {
         usageOwner.parts.add(TextPart('', sources: List<String>.of(sources)));
       }
     }
-    if (err == null &&
+    if (err == null && !reply.unfinished &&
         chat.messages.contains(reply) &&
         reply.content.trim().isNotEmpty) {
       await _materializeResponseFiles(reply, cfg.model.trim());
@@ -1235,7 +1258,7 @@ class ChatScreenState extends State<ChatScreen> {
     setState(() => _textStreaming = false);
     store.touch(chat);
     await store.save();
-    if (err == null &&
+    if (err == null && !reply.unfinished &&
         settings.autoTts &&
         reply.content.trim().isNotEmpty) {
       ttsService.speakAuto(reply.id, reply.content);
@@ -1405,6 +1428,8 @@ class ChatScreenState extends State<ChatScreen> {
                       streaming: live,
                       imageStatus: live ? mediaJobs.imageStatus(chat) : null,
                       onRegenerate: canRegen ? _regenerate : null,
+                      onContinue: canRegen && m.truncated && m.content.isNotEmpty
+                          ? () => _continueReply(chat,m) : null,
                     );
                     if (isLast && !_streaming && m.role == 'user') {
                       return Column(

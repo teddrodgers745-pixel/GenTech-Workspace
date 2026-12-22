@@ -7,12 +7,13 @@ import 'package:flutter_svg/flutter_svg.dart';
 /// Единый селектор Reasoning Effort: уровни размышлений, их подписи
 /// и перевод в поля API провайдера.
 ///
-/// Уровни образуют полный цикл из шести позиций:
-/// off -> low -> medium -> high -> xhigh -> max -> off
+/// Уровни образуют полный цикл из семи позиций:
+/// off -> minimal -> low -> medium -> high -> xhigh -> max -> off
 /// (метод [ReasoningLevel.next]). Индекс enum используется как позиция
 /// слайдера в интерфейсе.
 enum ReasoningLevel {
   off,
+  minimal,
   low,
   medium,
   high,
@@ -23,6 +24,7 @@ enum ReasoningLevel {
   /// Уровни low/xhigh/max возвращаются к ближайшему базовому уровню.
   ReasoningLevel next() => switch (this) {
         ReasoningLevel.off => ReasoningLevel.medium,
+        ReasoningLevel.minimal => ReasoningLevel.low,
         ReasoningLevel.low => ReasoningLevel.medium,
         ReasoningLevel.medium => ReasoningLevel.high,
         ReasoningLevel.high => ReasoningLevel.off,
@@ -39,6 +41,7 @@ extension ReasoningLevelX on ReasoningLevel {
   /// Короткая подпись для капсулы «Мышление» и слайдера.
   String get label => switch (this) {
         ReasoningLevel.off => 'Off',
+        ReasoningLevel.minimal => 'Minimal',
         ReasoningLevel.low => 'Low',
         ReasoningLevel.medium => 'Medium',
         ReasoningLevel.high => 'High',
@@ -49,6 +52,7 @@ extension ReasoningLevelX on ReasoningLevel {
   /// Иконка уровня: у каждого уровня своя.
   IconData get icon => switch (this) {
         ReasoningLevel.off => Icons.power_settings_new,
+        ReasoningLevel.minimal => Icons.bolt_outlined,
         ReasoningLevel.low => Icons.bolt,
         ReasoningLevel.medium => Icons.balance,
         ReasoningLevel.high => Icons.local_fire_department,
@@ -63,6 +67,7 @@ extension ReasoningLevelX on ReasoningLevel {
   /// Цвет уровня для иконки капсулы.
   Color get color => switch (this) {
         ReasoningLevel.off => Colors.grey,
+        ReasoningLevel.minimal => Colors.teal,
         ReasoningLevel.low => Colors.lightBlue,
         ReasoningLevel.medium => Colors.green,
         ReasoningLevel.high => Colors.deepOrange,
@@ -74,7 +79,7 @@ extension ReasoningLevelX on ReasoningLevel {
 /// Перевод уровня размышлений в payload запроса к провайдеру.
 abstract final class ReasoningMapper {
   /// Уровень по строковому идентификатору; неизвестное значение — off
-  /// (в том числе старые сохранённые уровни 'minimal').
+  /// Идентификатор minimal отличается от low.
   static ReasoningLevel fromId(String id) {
     final s = id.trim().toLowerCase();
     for (final l in ReasoningLevel.values) {

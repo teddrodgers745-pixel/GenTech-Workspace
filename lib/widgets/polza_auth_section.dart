@@ -8,6 +8,7 @@ import '../core/auth/polza_auth_service.dart';
 import '../theme.dart';
 import 'connection_models_panel.dart';
 import 'account_metric.dart';
+import '../core/utils/currency_format.dart';
 
 /// Карточка аккаунта Polza AI (OAuth 2.0 PKCE) — первая секция настроек.
 ///
@@ -313,34 +314,17 @@ class _PolzaAuthSectionState extends State<PolzaAuthSection> {
 
   Widget _buildAuthed(BuildContext context, Palette p) {
     final acc = polzaAuth.account;
-    final balance = acc?.balance;
-    final currency = acc?.currency ?? settings.currency;
-    final limit = acc?.creditLimit;
-    final used = acc?.usedCredits;
-    final rpm = acc?.rateLimitRpm;
     final isPolzaActive = defaultChatModel.connectionId == 'polza';
-
-    final String balanceText;
-    if (balance != null) {
-      final sym = switch (currency) {
-        'RUB' => '₽',
-        'USD' => r'$',
-        _ => currency,
-      };
-      balanceText = '${balance.toStringAsFixed(2)} $sym';
-    } else {
-      balanceText = 'Доступен';
-    }
-
-    String limitText = 'Без ограничений';
-    double? limitProgress;
-    if (limit != null && limit > 0) {
-      final u = used ?? 0.0;
-      limitProgress = (u / limit).clamp(0.0, 1.0);
-      limitText = '${u.toStringAsFixed(1)} / ${limit.toStringAsFixed(1)}';
-    } else if (rpm != null && rpm > 0) {
-      limitText = '$rpm запр./мин';
-    }
+    String rub(double? amount) => amount == null ? '—' : CurrencyFormat.format(amount, 'RUB');
+    final remaining = acc?.remainingLimit;
+    final limit = acc?.creditLimit;
+    final period = switch(acc?.limitReset) {
+      'daily'=>'в день', 'weekly'=>'в неделю', 'monthly'=>'в месяц', 'never'=>'за всё время', _=>''
+    };
+    final limitText = acc?.limitKnown!=true ? '—' : limit==null ? 'Без лимита'
+        : '${rub(remaining)} из ${rub(limit)} $period';
+    final progress=limit!=null && limit>0 && remaining!=null ?
+        (1 - remaining/limit).clamp(0.0,1.0):null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -398,18 +382,36 @@ class _PolzaAuthSectionState extends State<PolzaAuthSection> {
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(child: accountMetric(p, 'Баланс', balanceText)),
+            Expanded(child: accountMetric(p, 'Баланс', rub(acc?.balance))),
             const SizedBox(width: 10),
-            Expanded(
-              child: accountMetric(
-                p,
-                'Лимиты и квота',
-                limitText,
-                progress: limitProgress,
-              ),
-            ),
+            Expanded(child: accountMetric(p, 'Доступно', rub(acc?.available))),
           ],
         ),
+        ExpansionTile(
+          tilePadding:EdgeInsets.zero,
+          title:const Text('Расходы и лимит ключа',style:TextStyle(fontSize:14)),
+          children:[
+            SizedBox(width:double.infinity,child:accountMetric(p,'Остаток лимита',limitText,progress:progress)),
+            const SizedBox(height:8),
+            Row(children:[
+              Expanded(child:accountMetric(p,'Сегодня',rub(acc?.usageDaily))),
+              const SizedBox(width:10),
+              Expanded(child:accountMetric(p,'За неделю',rub(acc?.usageWeekly))),
+            ]),
+            const SizedBox(height:8),
+            Row(children:[
+              Expanded(child:accountMetric(p,'За месяц',rub(acc?.usageMonthly))),
+              const SizedBox(width:10),
+              Expanded(child:accountMetric(p,'За всё время',rub(acc?.usedCredits))),
+            ]),
+            if(acc?.reserved!=null)...[
+              const SizedBox(height:8),
+              SizedBox(width:double.infinity,child:accountMetric(p,'В резерве',rub(acc?.reserved))),
+            ],
+          ],
+        ),
+        if(polzaAuth.partialAccount && !polzaAuth.isLoadingBalance)
+          Text('Часть данных недоступна. Обновите по кнопке ↻.',style:TextStyle(color:p.muted,fontSize:12)),
         const SizedBox(height: 12),
         Wrap(
           spacing: 8,

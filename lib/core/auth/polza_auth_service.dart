@@ -13,6 +13,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../app_state.dart';
 import '../catalog/provider_catalog_service.dart';
 import '../storage.dart';
+import '../providers/polza_api.dart';
 import '../network/network_diagnostics.dart';
 
 /// Глобальный экземпляр сервиса авторизации Polza AI.
@@ -30,7 +31,9 @@ class PolzaAccountInfo {
   final String currency;
   final double? creditLimit;
   final double? usedCredits;
-  final int? rateLimitRpm;
+  final double? available, reserved, remainingLimit, usageDaily, usageWeekly, usageMonthly;
+  final String? limitReset;
+  final bool limitKnown;
   final DateTime updatedAt;
 
   const PolzaAccountInfo({
@@ -41,16 +44,36 @@ class PolzaAccountInfo {
     this.currency = 'RUB',
     this.creditLimit,
     this.usedCredits,
-    this.rateLimitRpm,
+    this.available,
+    this.reserved,
+    this.remainingLimit,
+    this.usageDaily,
+    this.usageWeekly,
+    this.usageMonthly,
+    this.limitReset,
+    this.limitKnown = false,
     required this.updatedAt,
   });
 
-  double? get remainingLimit {
-    final limit = creditLimit;
-    final used = usedCredits;
-    if (limit == null) return null;
-    if (used == null) return limit;
-    return (limit - used).clamp(0.0, double.infinity);
+  /// Values belong to different scopes. Account funds, spendable funds and
+  /// remaining key allowance must never be inferred from each other.
+  factory PolzaAccountInfo.fromApi(Map? wallet, Map? key, {String userId = ''}) {
+    final limit = _toDouble(key?['limit']);
+    return PolzaAccountInfo(
+      userId: userId,
+      balance: _toDouble(wallet?['amount']),
+      available: _toDouble(wallet?['available']),
+      reserved: _toDouble(wallet?['reservedAmount']),
+      creditLimit: limit,
+      remainingLimit: _toDouble(key?['limit_remaining']),
+      limitKnown: limit != null || (key != null && key.containsKey('limit') && key['limit']==null),
+      limitReset: key?['limit_reset']?.toString(),
+      usedCredits: _toDouble(key?['usage']),
+      usageDaily: _toDouble(key?['usage_daily']),
+      usageWeekly: _toDouble(key?['usage_weekly']),
+      usageMonthly: _toDouble(key?['usage_monthly']),
+      updatedAt: DateTime.now(),
+    );
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -61,7 +84,14 @@ class PolzaAccountInfo {
         'currency': currency,
         'creditLimit': creditLimit,
         'usedCredits': usedCredits,
-        'rateLimitRpm': rateLimitRpm,
+        'available': available,
+        'reserved': reserved,
+        'remainingLimit': remainingLimit,
+        'limitKnown': limitKnown,
+        'limitReset': limitReset,
+        'usageDaily': usageDaily,
+        'usageWeekly': usageWeekly,
+        'usageMonthly': usageMonthly,
         'updatedAt': updatedAt.toIso8601String(),
       };
 
@@ -74,24 +104,24 @@ class PolzaAccountInfo {
       currency: (json['currency'] ?? 'RUB').toString(),
       creditLimit: _toDouble(json['creditLimit']),
       usedCredits: _toDouble(json['usedCredits']),
-      rateLimitRpm: _toInt(json['rateLimitRpm']),
+      available: _toDouble(json['available']),
+      reserved: _toDouble(json['reserved']),
+      remainingLimit: _toDouble(json['remainingLimit']),
+      limitKnown: json['limitKnown']==true,
+      limitReset: json['limitReset']?.toString(),
+      usageDaily: _toDouble(json['usageDaily']),
+      usageWeekly: _toDouble(json['usageWeekly']),
+      usageMonthly: _toDouble(json['usageMonthly']),
       updatedAt: DateTime.tryParse((json['updatedAt'] ?? '').toString()) ??
           DateTime.now(),
     );
   }
 
   static double? _toDouble(Object? v) {
-    if (v is num) return v.toDouble();
-    if (v is String) return double.tryParse(v.trim().replaceAll(',', '.'));
-    return null;
+    final value = v is num ? v.toDouble() : v is String ? double.tryParse(v.trim().replaceAll(',', '.')) : null;
+    return value != null && value.isFinite ? value : null;
   }
 
-  static int? _toInt(Object? v) {
-    if (v is int) return v;
-    if (v is num) return v.toInt();
-    if (v is String) return int.tryParse(v.trim());
-    return null;
-  }
 }
 
 /// Параметры рукопожатия OAuth 2.0 PKCE (RFC 7636).
@@ -167,7 +197,7 @@ class SecureTokenStore {
 
 /// Сервис авторизации через Polza AI по OAuth 2.0 PKCE.
 class PolzaAuthService extends ChangeNotifier {
-  static const String polzaBaseUrl = 'https://polza.ai/api/v1';
+  static const String polzaBaseUrl = PolzaApi.base;
   static const String polzaAuthEndpoint = 'https://polza.ai/api/auth/authorize';
   static const String polzaTokenEndpoint = 'https://polza.ai/api/auth/token';
   static const String polzaBillingUrl = 'https://polza.ai/dashboard/billing';
@@ -189,6 +219,9 @@ class PolzaAuthService extends ChangeNotifier {
   PolzaAccountInfo? _account;
   String? _errorMessage;
   bool _loadingBalance = false;
+  int _revision = 0;
+  bool _partialAccount = false;
+  bool get partialAccount => _partialAccount;
 
   PkcePair? _pendingPkce;
   String? _pendingRedirectUri;
@@ -616,18 +649,10 @@ class PolzaAuthService extends ChangeNotifier {
     _status = PolzaAuthStatus.authenticated;
     _errorMessage = null;
 
-    final prev = _account;
-    _account = PolzaAccountInfo(
-      userId: userId.isNotEmpty ? userId : (prev?.userId ?? ''),
-      email: prev?.email ?? '',
-      label: prev?.label ?? 'Polza AI Аккаунт',
-      balance: prev?.balance,
-      currency: prev?.currency ?? 'RUB',
-      creditLimit: prev?.creditLimit,
-      usedCredits: prev?.usedCredits,
-      rateLimitRpm: prev?.rateLimitRpm,
-      updatedAt: DateTime.now(),
-    );
+    _revision++;
+    _loadingBalance = false;
+    _partialAccount = false;
+    _account = PolzaAccountInfo(userId:userId, updatedAt: DateTime.now());
 
     await _tokenStore.saveTokens(accessToken: accessToken);
     await _tokenStore.saveAccount(_account!);
@@ -666,123 +691,37 @@ class PolzaAuthService extends ChangeNotifier {
   /// Запрашивает актуальный баланс и лимиты аккаунта из API Polza.
   Future<void> refreshAccountStatus() async {
     final token = _accessToken;
-    if (token == null || token.isEmpty) return;
-
+    if (token == null || token.isEmpty || _loadingBalance) return;
+    final revision = ++_revision;
     _loadingBalance = true;
     notifyListeners();
 
-    final headers = <String, String>{
-      'Authorization': 'Bearer $token',
-      'Accept': 'application/json',
-    };
-
-    double? balance;
-    var currency = settings.currency;
-    double? creditLimit;
-    double? usedCredits;
-    int? rateLimitRpm;
-    var email = _account?.email ?? '';
-    var label = _account?.label ?? 'Polza AI Аккаунт';
-    var userId = _account?.userId ?? '';
-
-    for (final path in const <String>[
-      '/auth/key',
-      '/credits',
-      '/billing/balance',
-      '/me',
-    ]) {
+    Future<Map?> read(String endpoint) async {
       try {
-        final res = await _dio.get<dynamic>(
-          '$polzaBaseUrl$path',
-          options: Options(
-            headers: headers,
-            validateStatus: (s) => s != null && s < 500,
-          ),
-        );
-        if (res.statusCode == 200 && res.data is Map) {
-          final map = Map<String, dynamic>.from(res.data as Map);
-          final root = map['data'] is Map
-              ? Map<String, dynamic>.from(map['data'] as Map)
-              : map;
-
-          balance ??= _extractDouble(root, const <String>[
-            'balance',
-            'credits',
-            'remaining_credits',
-            'available_balance',
-          ]);
-          final totalCredits = _extractDouble(root, const <String>[
-            'total_credits',
-            'limit',
-            'credit_limit',
-          ]);
-          final totalUsage = _extractDouble(root, const <String>[
-            'total_usage',
-            'usage',
-            'used_credits',
-            'used',
-          ]);
-          if (balance == null && totalCredits != null && totalUsage != null) {
-            balance = (totalCredits - totalUsage).clamp(0.0, double.infinity);
-          }
-          creditLimit ??= totalCredits;
-          usedCredits ??= totalUsage;
-
-          if (root['currency'] is String &&
-              (root['currency'] as String).trim().isNotEmpty) {
-            currency = (root['currency'] as String).trim().toUpperCase();
-          }
-          if (root['email'] is String &&
-              (root['email'] as String).trim().isNotEmpty) {
-            email = (root['email'] as String).trim();
-          }
-          if (root['label'] is String &&
-              (root['label'] as String).trim().isNotEmpty) {
-            label = (root['label'] as String).trim();
-          } else if (root['name'] is String &&
-              (root['name'] as String).trim().isNotEmpty) {
-            label = (root['name'] as String).trim();
-          }
-          if (root['id'] != null) userId = root['id'].toString();
-          if (root['rate_limit'] is Map) {
-            final rl = Map<String, dynamic>.from(root['rate_limit'] as Map);
-            rateLimitRpm ??= PolzaAccountInfo._toInt(
-              rl['requests'] ?? rl['rpm'] ?? rl['limit'],
-            );
-          } else {
-            rateLimitRpm ??= PolzaAccountInfo._toInt(
-              root['rate_limit_rpm'] ?? root['rpm'],
-            );
-          }
-        }
+        final response = await _dio.get<dynamic>(endpoint, options:Options(
+          followRedirects:false,
+          headers:{'Authorization':'Bearer $token','Accept':'application/json'},
+        ));
+        if(response.statusCode==200 && response.data is Map) return response.data as Map;
       } catch (_) {
-        // Пробуем следующий эндпоинт.
+        // A failure of one endpoint does not invalidate the other or the login.
+      }
+      return null;
+    }
+
+    try {
+      final results = await Future.wait([read(PolzaApi.balance), read(PolzaApi.key)]);
+      if (revision != _revision || token != _accessToken) return;
+      final updated = PolzaAccountInfo.fromApi(results.first,results.last,userId:_account?.userId??'');
+      _partialAccount = updated.available==null || updated.balance==null || !updated.limitKnown;
+      _account = updated;
+      await _tokenStore.saveAccount(updated);
+    } finally {
+      if(revision==_revision){
+        _loadingBalance = false;
+        notifyListeners();
       }
     }
-
-    final updated = PolzaAccountInfo(
-      userId: userId,
-      email: email,
-      label: label,
-      balance: balance ?? _account?.balance,
-      currency: currency,
-      creditLimit: creditLimit ?? _account?.creditLimit,
-      usedCredits: usedCredits ?? _account?.usedCredits,
-      rateLimitRpm: rateLimitRpm ?? _account?.rateLimitRpm,
-      updatedAt: DateTime.now(),
-    );
-    _account = updated;
-    _loadingBalance = false;
-    await _tokenStore.saveAccount(updated);
-    notifyListeners();
-  }
-
-  static double? _extractDouble(Map<String, dynamic> map, List<String> keys) {
-    for (final k in keys) {
-      final v = PolzaAccountInfo._toDouble(map[k]);
-      if (v != null) return v;
-    }
-    return null;
   }
 
   /// Отмена текущего ожидания авторизации.
@@ -809,6 +748,9 @@ class PolzaAuthService extends ChangeNotifier {
     _isExchanging = false;
     await _stopLoopbackServer();
 
+    _revision++;
+    _loadingBalance = false;
+    _partialAccount = false;
     final oldToken = _accessToken;
     _accessToken = null;
     _account = null;

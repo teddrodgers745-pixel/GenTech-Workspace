@@ -31,6 +31,8 @@ class MessageCost {
 
   /// Токены выхода (ответ модели).
   final int completionTokens;
+  // Subsets of completion and prompt respectively, never extra tokens.
+  final int? reasoningTokens, cachedTokens, searches;
 
   const MessageCost({
     required this.cost,
@@ -38,6 +40,7 @@ class MessageCost {
     this.priceKnown = true,
     this.promptTokens = 0,
     this.completionTokens = 0,
+    this.reasoningTokens, this.cachedTokens, this.searches,
   });
 
   /// Символ валюты для интерфейса.
@@ -59,6 +62,9 @@ class MessageCost {
         if (!priceKnown) 'priceKnown': false,
         'promptTokens': promptTokens,
         'completionTokens': completionTokens,
+        if(reasoningTokens!=null)'reasoningTokens':reasoningTokens,
+        if(cachedTokens!=null)'cachedTokens':cachedTokens,
+        if(searches!=null)'searches':searches,
       };
 
   factory MessageCost.fromJson(Map<String, dynamic> j) => MessageCost(
@@ -67,6 +73,9 @@ class MessageCost {
         priceKnown: j['priceKnown'] != false,
         promptTokens: (j['promptTokens'] as num?)?.toInt() ?? 0,
         completionTokens: (j['completionTokens'] as num?)?.toInt() ?? 0,
+        reasoningTokens:_num(j['reasoningTokens'])?.toInt(),
+        cachedTokens:_num(j['cachedTokens'])?.toInt(),
+        searches:_num(j['searches'])?.toInt(),
       );
 
   /// Разбор статистики использования провайдера.
@@ -82,7 +91,14 @@ class MessageCost {
     final prompt = _num(u['prompt_tokens'] ?? u['input_tokens'])?.toInt() ?? 0;
     final completion = _num(u['completion_tokens'] ?? u['output_tokens'])?.toInt() ??
         ((_num(u['total_tokens'])?.toInt() ?? 0) - prompt).clamp(0, 1 << 52);
-    if (cost == null && prompt == 0 && completion == 0) return null;
+    int? detail(String group, String key) {
+      final values=u[group];
+      return values is Map ? _num(values[key])?.toInt() : null;
+    }
+    final reasoning=detail('completion_tokens_details','reasoning_tokens');
+    final cached=detail('prompt_tokens_details','cached_tokens');
+    final searches=detail('server_tool_use','web_search_requests');
+    if (cost == null && prompt == 0 && completion == 0 && reasoning==null && cached==null && searches==null) return null;
     final currency =
         costRub != null ? 'RUB' : (u['currency']?.toString() ?? 'USD');
     return MessageCost(
@@ -91,6 +107,7 @@ class MessageCost {
       currency: currency,
       promptTokens: prompt,
       completionTokens: completion,
+      reasoningTokens:reasoning,cachedTokens:cached,searches:searches,
     );
   }
 
@@ -99,20 +116,26 @@ class MessageCost {
     var total = 0.0;
     var prompt = 0, completion = 0;
     var known = true, found = false;
+    int? reasoning, cached, searches;
+    int? plus(int? a,int? b)=>b==null?a:(a??0)+b;
     for (final data in rounds) {
       final usage = fromUsage(data);
       if (usage == null) continue;
       found = true;
-      final currency = data['currency'] == null && (host == 'routerai.ru' || host == 'polza.ai')
+      final currency = data['currency'] == null && (host == 'routerai.ru' || host == 'polza.ai' || host == 'api.polza.ai')
           ? 'RUB' : usage.currency.toUpperCase();
       final rate = CurrencyFormat.rubRates[currency];
       total += usage.cost * (rate ?? 0);
       known = known && usage.priceKnown && rate != null;
       prompt += usage.promptTokens;
       completion += usage.completionTokens;
+      reasoning=plus(reasoning,usage.reasoningTokens);
+      cached=plus(cached,usage.cachedTokens);
+      searches=plus(searches,usage.searches);
     }
     return found ? MessageCost(currency:'RUB',cost:total,priceKnown:known,
-      promptTokens:prompt,completionTokens:completion) : null;
+      promptTokens:prompt,completionTokens:completion,
+      reasoningTokens:reasoning,cachedTokens:cached,searches:searches) : null;
   }
 
   static double? _num(Object? v) {

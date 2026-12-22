@@ -90,6 +90,11 @@ class ChatMessage {
   /// Текст сообщения (для role 'tool_call' обычно пустой).
   String content;
   String reasoning;
+  String finishReason, responseModel;
+  final String requestedModel, reasoningEffort, providerHost;
+
+  bool get truncated => finishReason == 'length' || finishReason == 'interrupted';
+  bool get unfinished => truncated || const {'content_filter','error','cancelled','empty'}.contains(finishReason);
 
   /// Поля специального сообщения-вызова инструмента (role == 'tool_call'):
   /// имя инструмента, аргументы JSON-строкой, результат и статус.
@@ -118,6 +123,8 @@ class ChatMessage {
     required this.role,
     this.content = '',
     this.reasoning = '',
+    this.finishReason = '', this.responseModel = '',
+    this.requestedModel = '', this.reasoningEffort = '', this.providerHost = '',
     this.toolName = '',
     this.toolArgs = '',
     this.toolResult = '',
@@ -137,6 +144,11 @@ class ChatMessage {
         'role': role,
         'content': content,
         'reasoning': reasoning,
+        if (providerHost.isNotEmpty) 'providerHost': providerHost,
+        if (reasoningEffort.isNotEmpty) 'reasoningEffort': reasoningEffort,
+        if (requestedModel.isNotEmpty) 'requestedModel': requestedModel,
+        if (responseModel.isNotEmpty) 'responseModel': responseModel,
+        if (finishReason.isNotEmpty) 'finishReason': finishReason,
         'toolName': toolName,
         'toolArgs': toolArgs,
         'toolResult': toolResult,
@@ -156,6 +168,11 @@ class ChatMessage {
         role: j['role'] as String,
         content: (j['content'] as String?) ?? '',
         reasoning: (j['reasoning'] as String?) ?? '',
+        providerHost: j['providerHost'] is String ? j['providerHost'] as String : '',
+        reasoningEffort: j['reasoningEffort'] is String ? j['reasoningEffort'] as String : '',
+        requestedModel: j['requestedModel'] is String ? j['requestedModel'] as String : '',
+        responseModel: j['responseModel'] is String ? j['responseModel'] as String : '',
+        finishReason: j['finishReason'] is String ? j['finishReason'] as String : '',
         toolName: (j['toolName'] as String?) ?? '',
         toolArgs: (j['toolArgs'] as String?) ?? '',
         toolResult: (j['toolResult'] as String?) ?? '',

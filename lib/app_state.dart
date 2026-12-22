@@ -60,13 +60,14 @@ ChatModel modelForPreset(Preset? preset) {
   final filled = custom && preset.baseUrl.trim().isNotEmpty &&
       preset.apiKey.trim().isNotEmpty;
   final String source;
-  if (manual) {
+  if (custom && const {'polza', 'routerai'}.contains(preset.providerId)) {
+    source = preset.providerId;
+  } else if (manual) {
     source = 'preset:${preset.id}';
-  } else if (host == 'routerai.ru' && routerAiAuth.isAuthenticated) {
+  } else if (host == 'routerai.ru') {
     source = 'routerai';
-  } else if (custom && host == 'routerai.ru') {
-    // Never mix a RouterAI endpoint with a Polza credential.
-    source = 'preset:${preset.id}';
+  } else if (host == 'polza.ai') {
+    source = 'polza';
   } else if (polzaAuth.isAuthenticated) {
     source = 'polza';
   } else if (routerAiAuth.isAuthenticated) {
@@ -109,6 +110,11 @@ EffectiveConfig configForModel(ChatModel model) {
     temperature: custom ? preset?.temperature : null,
   );
 }
+
+/// Legacy connection references stay readable for migration, never for sending.
+bool hasModelSession(ChatModel model) =>
+    (model.connectionId == 'polza' || model.connectionId == 'routerai') &&
+    configForModel(model).apiKey.isNotEmpty;
 
 EffectiveConfig effectiveConfig() => configForModel(defaultChatModel);
 EffectiveConfig chatConfig() => configForModel(store.model);

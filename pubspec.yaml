@@ -1,7 +1,7 @@
 name: gentech_workspace
 description: Модульное интеллектуальное рабочее пространство.
 publish_to: 'none'
-version: 0.4.0+16
+version: 0.4.1+17
 
 environment:
   sdk: '>=3.3.0 <4.0.0'

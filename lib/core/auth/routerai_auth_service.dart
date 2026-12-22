@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../app_state.dart';
+import 'oauth_callback.dart';
 import '../catalog/provider_catalog_service.dart';
 import '../storage.dart';
 import 'routerai_usage.dart';
@@ -109,11 +110,12 @@ class RouterAiAuthService extends ChangeNotifier {
   static const String defaultModel = 'deepseek/deepseek-chat';
 
   /// Имя приложения, которое RouterAI ожидает в параметре app_name.
-  static const String appName = 'GenTech Chat';
+  static const String appName = 'GenTech Workspace';
 
   final RouterAiTokenStore _tokenStore = RouterAiTokenStore();
   final Dio _dio = Dio(
     BaseOptions(
+      followRedirects: false,
       connectTimeout: const Duration(seconds: 15),
       receiveTimeout: const Duration(seconds: 15),
     ),
@@ -133,16 +135,6 @@ class RouterAiAuthService extends ChangeNotifier {
   RouterAiAuthStatus get status => _status;
 
   String get accessToken => _accessToken ?? '';
-
-  // Keep the sign-in entry for installations that used RouterAI before 0.4.
-  bool _returning = false;
-  bool get showConnection => _returning || isAuthenticated || isAuthenticating ||
-      store.chats.any((chat) => chat.selectedModel?.connectionId == 'routerai');
-
-  Future<void> _rememberConnection() async {
-    _returning = true;
-    await storage.setString('has_used_routerai', '1');
-  }
 
   bool get isAuthenticated =>
       _status == RouterAiAuthStatus.authenticated &&
@@ -192,12 +184,10 @@ class RouterAiAuthService extends ChangeNotifier {
   /// Восстановление сессии при старте приложения.
   Future<void> load() async {
     try {
-      _returning = await storage.getString('has_used_routerai') == '1';
       _accessToken = await _tokenStore.readAccessToken();
       _account = await _tokenStore.readAccount();
       if (_accessToken != null && _accessToken!.isNotEmpty) {
         _status = RouterAiAuthStatus.authenticated;
-        if (!_returning) await _rememberConnection();
         if (settings.apiKey.trim().isEmpty) applyToSettings();
         notifyListeners();
         _syncCatalog(_accessToken!);
@@ -250,6 +240,10 @@ class RouterAiAuthService extends ChangeNotifier {
         error: 'Не удалось запустить локальный callback-сервер. '
             'Проверьте сеть и повторите.',
       );
+      return;
+    }
+    if (!identical(pkce, _pendingPkce)) {
+      await server.close(force: true);
       return;
     }
     _loopbackServer = server;
@@ -310,28 +304,21 @@ class RouterAiAuthService extends ChangeNotifier {
           continue;
         }
 
-        final hasAuthParams = uri.queryParameters.containsKey('code') ||
-            uri.queryParameters.containsKey('error') ||
-            uri.queryParameters.containsKey('key') ||
-            uri.queryParameters.containsKey('api_key');
-
-        if (!hasAuthParams) {
+        if (request.method != 'GET' ||
+            !identical(sessionPkce, _pendingPkce) ||
+            !validCallback(uri, sessionRedirectUri, sessionPkce.state)) {
           request.response.statusCode = HttpStatus.notFound;
           await request.response.close();
           continue;
         }
 
-        // Страница успешного завершения в браузер.
+        request.response.headers.set('Cache-Control', 'no-store');
+        request.response.headers.set('Referrer-Policy', 'no-referrer');
         request.response.statusCode = HttpStatus.ok;
         request.response.headers.contentType =
             ContentType('text', 'html', charset: 'utf-8');
         request.response.write(_callbackHtml);
         await request.response.close();
-
-        // Гарантируем, что при обмене используются именно те PKCE и
-        // callback_url, для которых был поднят этот сервер.
-        _pendingPkce = sessionPkce;
-        _pendingRedirectUri = sessionRedirectUri;
 
         await handleCallbackUri(uri);
         break;
@@ -355,7 +342,7 @@ class RouterAiAuthService extends ChangeNotifier {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>GenTech Chat — RouterAI</title>
+  <title>GenTech Workspace — RouterAI</title>
   <style>
     body { background:#1B1A19; color:#F5F2EB; font-family:system-ui,sans-serif;
            display:flex; align-items:center; justify-content:center;
@@ -368,9 +355,8 @@ class RouterAiAuthService extends ChangeNotifier {
 </head>
 <body>
   <div class="card">
-    <h2>Вход выполнен!</h2>
-    <p>Аккаунт RouterAI подключён к GenTech Chat. Можно закрыть вкладку
-       и вернуться в приложение.</p>
+    <h2>Вернитесь в GenTech Workspace</h2>
+    <p>Проверьте результат входа в приложении. Эту вкладку можно закрыть.</p>
   </div>
 </body>
 </html>
@@ -378,45 +364,17 @@ class RouterAiAuthService extends ChangeNotifier {
 
   /// Обрабатывает редирект от провайдера.
   Future<bool> handleCallbackUri(Uri uri) async {
-    if (_isExchanging) return false;
-
-    final params = uri.queryParameters;
-    if (params.containsKey('error')) {
-      final desc = params['error_description'] ?? params['error'] ?? 'Отказ';
-      cancelAuthFlow(error: 'Авторизация отклонена: $desc');
+    final session = _pendingPkce;
+    final redirect = _pendingRedirectUri;
+    if (_isExchanging || session == null || redirect == null ||
+        !validCallback(uri, redirect, session.state)) return false;
+    if (uri.queryParameters.containsKey('error')) {
+      cancelAuthFlow(error: 'Вход отклонён. Попробуйте снова.');
       return false;
     }
-
-    final expectedState = _pendingPkce?.state;
-    final incomingState = params['state'];
-    if (expectedState != null &&
-        incomingState != null &&
-        incomingState.isNotEmpty &&
-        incomingState != expectedState) {
-      cancelAuthFlow(
-        error: 'Ошибка безопасности OAuth (несовпадение параметра state).',
-      );
-      return false;
-    }
-
-    // Провайдер мог вернуть готовый ключ прямо в callback.
-    final directKey = params['key'] ?? params['api_key'];
-    if (directKey != null && directKey.trim().startsWith('sk-')) {
-      return _finalizeLogin(accessToken: directKey.trim());
-    }
-
-    final code = params['code']?.trim() ?? '';
-    if (code.isEmpty) {
-      cancelAuthFlow(error: 'В ответе провайдера отсутствует код авторизации.');
-      return false;
-    }
-
-    return _exchangeCodeForToken(code);
+    return _exchangeCodeForToken(uri.queryParameters['code']!.trim());
   }
 
-  /// Обмен authorization_code + code_verifier (PKCE) на ключ RouterAI.
-  /// Тело — ровно по документации: {"code", "code_verifier",
-  /// "callback_url"} без grant_type; ответ: {"key": "sk-..."}.
   Future<bool> _exchangeCodeForToken(String code) async {
     if (_isExchanging) return false;
     _isExchanging = true;
@@ -452,6 +410,7 @@ class RouterAiAuthService extends ChangeNotifier {
         ),
       );
 
+      if (!identical(pkce, _pendingPkce)) return false;
       var body = response.data ?? '';
       var status = response.statusCode ?? 0;
 
@@ -474,6 +433,7 @@ class RouterAiAuthService extends ChangeNotifier {
             validateStatus: (_) => true,
           ),
         );
+        if (!identical(pkce, _pendingPkce)) return false;
         if ((retryRes.statusCode ?? 0) >= 200 &&
             (retryRes.statusCode ?? 0) < 300) {
           body = retryRes.data ?? '';
@@ -520,6 +480,7 @@ class RouterAiAuthService extends ChangeNotifier {
       );
       return false;
     } catch (e) {
+      if (!identical(pkce, _pendingPkce)) return false;
       _isExchanging = false;
       cancelAuthFlow(
         error: 'Сетевая ошибка при обмене кода PKCE на ключ RouterAI. Проверьте подключение.',
@@ -528,38 +489,6 @@ class RouterAiAuthService extends ChangeNotifier {
     }
   }
 
-  /// Ручное завершение входа: ссылка редиректа, код либо ключ.
-  Future<bool> completeWithCodeOrKey(String rawInput) async {
-    final input = rawInput.trim();
-    if (input.isEmpty) return false;
-    _errorMessage = null;
-    _status = RouterAiAuthStatus.authenticating;
-    notifyListeners();
-
-    if (input.startsWith('http://') ||
-        input.startsWith('https://') ||
-        input.startsWith('gentech://')) {
-      final uri = Uri.tryParse(input);
-      if (uri != null) {
-        // Пользователь вставил полный callback URL вручную: базовый
-        // callback_url совпадает с тем, куда редиректнул сервер.
-        _pendingRedirectUri ??=
-            '${uri.scheme}://${uri.authority}${uri.path}';
-        return handleCallbackUri(uri);
-      }
-    }
-    if (!input.startsWith('sk-') && _pendingPkce != null) {
-      return _exchangeCodeForToken(input);
-    }
-    if (!input.startsWith('sk-')) {
-      cancelAuthFlow(error: 'Ключ RouterAI должен начинаться с sk-.');
-      return false;
-    }
-    return _finalizeLogin(accessToken: input);
-  }
-
-  /// Финал входа: сохранение ключа, статус authenticated, уведомление
-  /// слушателей и применение к настройкам.
   Future<bool> _finalizeLogin({
     required String accessToken,
     String userId = '',
@@ -582,27 +511,12 @@ class RouterAiAuthService extends ChangeNotifier {
     );
 
     await _tokenStore.saveTokens(accessToken: accessToken);
-    await _rememberConnection();
     await _tokenStore.saveAccount(_account!);
     applyToSettings();
-    await _updateActivePreset(accessToken);
     notifyListeners();
     _syncCatalog(accessToken);
     unawaited(refreshUsage());
     return true;
-  }
-
-  /// Обновляет активный пресет свежим OAuth-ключом RouterAI (если пресет
-  /// относится к этому провайдеру).
-  Future<void> _updateActivePreset(String token) async {
-    try {
-      final pr = presets.active;
-      if (pr == null) return;
-      if (!pr.baseUrl.trim().toLowerCase().contains('routerai.ru')) return;
-      pr.apiKey = token;
-      pr.baseUrl = routeraiBaseUrl;
-      await presets.upsert(pr);
-    } catch (_) {}
   }
 
   /// Прописывает URL, ключ RouterAI и модель в активные настройки.

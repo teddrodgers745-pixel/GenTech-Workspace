@@ -9,7 +9,6 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
-import '../../app_state.dart';
 import '../auth/polza_auth_service.dart';
 import '../auth/routerai_auth_service.dart';
 import '../generation/curated_parameter_catalog.dart';
@@ -489,9 +488,7 @@ class ProviderCatalogService extends ChangeNotifier {
     }
   }
 
-  /// Подключения из пресетов, общих настроек и активных OAuth-сессий.
-  /// Имена не отбрасываются: несколько id могут обозначать одну пару
-  /// адрес/ключ и должны видеть один каталог.
+  /// Never poll legacy endpoints with stored credentials.
   List<CatalogConnection> _collectConnections() {
     final out = <CatalogConnection>[];
     void add(String id, String baseUrl, String apiKey) {
@@ -502,10 +499,6 @@ class ProviderCatalogService extends ChangeNotifier {
     }
 
     try {
-      for (final p in presets.items) {
-        add('preset:${p.id}', p.baseUrl, p.apiKey);
-      }
-      add('global', settings.baseUrl, settings.apiKey);
       if (polzaAuth.isAuthenticated) {
         add('polza', PolzaAuthService.polzaBaseUrl, polzaAuth.accessToken);
       }

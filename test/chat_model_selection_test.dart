@@ -40,6 +40,7 @@ void main() {
     expect(presets.active?.id, 'other');
     expect(chatConfig().model, 'first-model');
     expect(chatConfig().apiKey, 'fixture-global');
+    expect(hasModelSession(store.model), isFalse);
     store.startNew();
     final second = store.createChat();
     expect(chatConfig().model, 'second-model');
@@ -61,6 +62,23 @@ void main() {
     store.open(store.chats.firstWhere((c) => c.id == first.id));
     expect(chatConfig().model, 'first-model');
     expect(chatConfig().apiKey, 'fixture-global');
+  });
+
+  test('OAuth presets never fall back to a different provider or stored key',
+      () {
+    for (final id in ['polza', 'routerai']) {
+      final profile = Preset(
+          id: 'other',
+          name: id,
+          providerId: id,
+          baseUrl: 'https://example.net',
+          apiKey: 'fixture',
+          model: 'model');
+      final selection = modelForPreset(profile);
+      expect(selection.connectionId, id);
+      expect(configForModel(selection).apiKey, isEmpty);
+      expect(hasModelSession(selection), isFalse);
+    }
   });
 
   test('Legacy chat keeps its last media model or the first available default',

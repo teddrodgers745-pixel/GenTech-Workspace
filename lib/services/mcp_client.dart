@@ -147,7 +147,7 @@ class McpClient {
     final init = await rpc('initialize', params: {
       'protocolVersion': '2025-06-18',
       'capabilities': {},
-      'clientInfo': {'name': 'GenTech Workspace', 'version': '0.4.0'},
+      'clientInfo': {'name': 'GenTech Workspace', 'version': '0.4.1'},
     });
     final protocol = init['protocolVersion'];
     if (protocol is String) {

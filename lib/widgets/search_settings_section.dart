@@ -5,6 +5,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../app_state.dart';
+import '../core/access/workspace_access.dart';
+import '../features/access/access_screen.dart';
 import '../core/search/search_strategy.dart';
 import '../core/storage.dart';
 import '../services/search_probe.dart';
@@ -101,15 +103,19 @@ class _SearchSettingsSectionState extends State<SearchSettingsSection> {
   /// Проверка использует тот же формат, что и чат.
   Future<void> _runProbe() async {
     if (_probeState == _ProbeState.checking) return;
+    if (!workspaceAccess.canGenerate) {
+      AccessScreen.open(context);
+      return;
+    }
     final cfg = chatConfig();
-    if (cfg.baseUrl.trim().isEmpty ||
+    if (!hasModelSession(store.model) || cfg.baseUrl.trim().isEmpty ||
         cfg.model.trim().isEmpty ||
         cfg.apiKey.trim().isEmpty) {
       if (!mounted) return;
       setState(() {
         _probeState = _ProbeState.error;
         _probeError =
-            'Для проверки задайте Base URL, API-ключ и модель в настройках.';
+            'Для проверки подключите провайдера через OAuth и выберите модель.';
       });
       return;
     }

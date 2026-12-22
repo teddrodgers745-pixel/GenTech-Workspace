@@ -12,10 +12,6 @@ import '../core/utils/currency_format.dart';
 /// Карточка аккаунта RouterAI (OAuth 2.0 PKCE) — вторая секция настроек,
 /// размещается ниже карточки Polza AI.
 ///
-/// До входа: кнопка «Войти через RouterAI» (системный браузер и локальный
-/// loopback-перехват редиректа), состояние ожидания и ручной ввод кода
-/// или ключа. После входа: статус, баланс, лимиты и выход.
-/// Панель «Загрузить модели» рендерится снаружи, сразу под карточкой.
 class RouterAiAuthSection extends StatefulWidget {
   const RouterAiAuthSection({super.key});
 
@@ -30,38 +26,6 @@ class _RouterAiAuthSectionState extends State<RouterAiAuthSection> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && routerAiAuth.isAuthenticated) routerAiAuth.refreshUsage();
     });
-  }
-
-  Future<void> _manualCodeDialog(BuildContext context) async {
-    final controller = TextEditingController();
-    final submitted = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Завершение входа RouterAI'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          autocorrect: false,
-          decoration: const InputDecoration(
-            labelText: 'Код авторизации или ключ',
-            hintText: 'sk-...',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Отмена'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
-            child: const Text('Подключить'),
-          ),
-        ],
-      ),
-    );
-    if (submitted != null && submitted.isNotEmpty) {
-      await routerAiAuth.completeWithCodeOrKey(submitted);
-    }
   }
 
   Future<void> _confirmLogout(BuildContext context) async {
@@ -292,11 +256,6 @@ class _RouterAiAuthSectionState extends State<RouterAiAuthSection> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              OutlinedButton.icon(
-                onPressed: () => _manualCodeDialog(context),
-                icon: const Icon(Icons.key_rounded, size: 17),
-                label: const Text('Ввести код / ключ'),
-              ),
               TextButton(
                 onPressed: routerAiAuth.cancelAuthFlow,
                 child: const Text('Отмена'),

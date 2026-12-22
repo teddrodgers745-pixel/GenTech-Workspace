@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../../app_state.dart';
+import '../access/workspace_access.dart';
 import '../../models.dart';
 import '../models/gen_error.dart';
 import '../models/gen_error_mapper.dart';
@@ -137,7 +138,10 @@ class ChatMediaJobs extends ChangeNotifier {
         reply
           ..errorCode = error.code
           ..errorText = GenErrorMapper.detailsOf(error);
-      } else if (rub != null) {
+      } else {
+        await workspaceAccess.noteSuccess();
+      }
+      if (error == null && rub != null) {
         reply.parts
             .add(TextPart('', cost: MessageCost(cost: rub, currency: 'RUB')));
         chat.totalCost += rub;

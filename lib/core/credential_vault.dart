@@ -28,6 +28,8 @@ class CredentialVault {
   CredentialVault(this._backend);
 
   static const fields = {
+    'first_success',
+    'preview_first_success',
     'baseUrl',
     'apiKey',
     'customSearchApiKey',

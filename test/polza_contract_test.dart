@@ -130,13 +130,14 @@ void main() {
         const Duration(minutes: 10));
   });
 
-  testWidgets('Only existing RouterAI users retain the OAuth entry', (t) async {
+  testWidgets('Both OAuth entries appear for new and existing users', (t) async {
     SharedPreferences.setMockInitialValues({});
     await t.pumpWidget(const MaterialApp(
         home: SettingsScreen(initialArea: SettingsArea.connections)));
     await t.pumpAndSettle();
     expect(find.byType(PolzaAuthSection), findsOneWidget);
-    expect(find.byType(RouterAiAuthSection), findsNothing);
+    expect(find.byType(RouterAiAuthSection), findsOneWidget);
+    expect(find.text('Base URL'), findsNothing);
     store.chats.add(Chat(id: 'previous', selectedModel: (
       modelId: 'old',
       connectionId: 'routerai',

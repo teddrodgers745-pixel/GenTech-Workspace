@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Minkail. All rights reserved.
 import 'package:flutter/material.dart';
 import '../../app_state.dart';
+import '../../core/access/workspace_access.dart';
 import '../../models.dart';
 import '../../screens/chat_screen.dart';
 import '../../screens/settings_screen.dart';
@@ -16,7 +17,8 @@ import '../../ui/screens/tools_screen.dart';
 import '../gallery/artifacts_gallery_screen.dart';
 
 class WorkspaceScreen extends StatefulWidget {
-  const WorkspaceScreen({super.key});
+  const WorkspaceScreen({super.key, this.initialConnections = false});
+  final bool initialConnections;
   @override
   State<WorkspaceScreen> createState() => _WorkspaceScreenState();
 }
@@ -64,8 +66,22 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   final _prompt = TextEditingController();
   final Set<int> _visited = {0};
 
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onResume: workspaceAccess.refresh);
+    if (widget.initialConnections) {
+      _index = 4;
+      _visited.add(4);
+      _returnTabs.add(0);
+    }
+  }
+
   @override
   void dispose() {
+    _lifecycle.dispose();
     _prompt.dispose();
     super.dispose();
   }
@@ -217,6 +233,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                                         3 => const McpScreen(),
                                         _ => SettingsScreen(
                                             key: _settingsKey,
+                                            initialArea: widget.initialConnections
+                                                ? SettingsArea.connections : null,
                                             onAreaChanged: (value) => setState(
                                                 () => _inSettingsArea = value)),
                                       })),

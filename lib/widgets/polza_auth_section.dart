@@ -12,12 +12,6 @@ import '../core/utils/currency_format.dart';
 
 /// Карточка аккаунта Polza AI (OAuth 2.0 PKCE) — первая секция настроек.
 ///
-/// До входа: кнопка «Войти через Polza» (системный браузер + локальный
-/// loopback-перехват редиректа), состояние ожидания и ручной ввод
-/// кода/ключа. После входа видны статус, email,
-/// баланс с обновлением, лимиты с прогресс-баром, «Пополнить» и «Выйти».
-///
-/// Панель «Загрузить модели» рендерится снаружи, сразу под карточкой.
 class PolzaAuthSection extends StatefulWidget {
   const PolzaAuthSection({super.key});
 
@@ -27,49 +21,6 @@ class PolzaAuthSection extends StatefulWidget {
 }
 
 class _PolzaAuthSectionState extends State<PolzaAuthSection> {
-  Future<void> _manualCodeDialog(BuildContext context) async {
-    final controller = TextEditingController();
-    final submitted = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Завершение входа Polza AI'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Если браузер не вернул вас автоматически, вставьте код '
-              'авторизации либо API-ключ Polza AI:',
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: controller,
-              autofocus: true,
-              autocorrect: false,
-              decoration: const InputDecoration(
-                labelText: 'Код авторизации или ключ',
-                hintText: 'sk-...',
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Отмена'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
-            child: const Text('Подключить'),
-          ),
-        ],
-      ),
-    );
-    if (submitted != null && submitted.isNotEmpty) {
-      await polzaAuth.completeWithCodeOrKey(submitted);
-    }
-  }
-
   Future<void> _confirmLogout(BuildContext context) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -296,11 +247,6 @@ class _PolzaAuthSectionState extends State<PolzaAuthSection> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              OutlinedButton.icon(
-                onPressed: () => _manualCodeDialog(context),
-                icon: const Icon(Icons.key_rounded, size: 17),
-                label: const Text('Ввести код / ключ'),
-              ),
               TextButton(
                 onPressed: polzaAuth.cancelAuthFlow,
                 child: const Text('Отмена'),

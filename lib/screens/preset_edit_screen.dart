@@ -3,13 +3,15 @@
 import 'package:flutter/material.dart';
 
 import '../app_state.dart';
+import '../core/auth/polza_auth_service.dart';
+import '../core/auth/routerai_auth_service.dart';
 import '../core/storage.dart';
 import '../models.dart';
 import '../models/tool.dart';
 import '../theme.dart';
 
 /// Экран создания/редактирования пресета:
-/// название, Base URL, API-ключ, модель, системный промпт, стриминг.
+/// название, провайдер OAuth, модель, системный промпт, стриминг.
 class PresetEditScreen extends StatefulWidget {
   final Preset? existing;
 
@@ -21,12 +23,10 @@ class PresetEditScreen extends StatefulWidget {
 
 class _PresetEditScreenState extends State<PresetEditScreen> {
   late final TextEditingController _name;
-  late final TextEditingController _url;
-  late final TextEditingController _key;
+  late String _provider;
   late final TextEditingController _model;
   late final TextEditingController _sys;
   bool _stream = true;
-  bool _showKey = false;
   List<Tool> _tools = [];
   final Set<String> _enabled = <String>{};
 
@@ -35,8 +35,9 @@ class _PresetEditScreenState extends State<PresetEditScreen> {
     super.initState();
     final e = widget.existing;
     _name = TextEditingController(text: e?.name ?? '');
-    _url = TextEditingController(text: e?.baseUrl ?? '');
-    _key = TextEditingController(text: e?.apiKey ?? '');
+    _provider = e?.providerId == 'routerai' ||
+            Uri.tryParse(e?.baseUrl ?? settings.baseUrl)?.host == 'routerai.ru'
+        ? 'routerai' : 'polza';
     _model = TextEditingController(text: e?.model ?? '');
     _sys = TextEditingController(text: e?.systemPrompt ?? '');
     _stream = e?.stream ?? true;
@@ -58,8 +59,6 @@ class _PresetEditScreenState extends State<PresetEditScreen> {
   @override
   void dispose() {
     _name.dispose();
-    _url.dispose();
-    _key.dispose();
     _model.dispose();
     _sys.dispose();
     super.dispose();
@@ -78,9 +77,10 @@ class _PresetEditScreenState extends State<PresetEditScreen> {
     final preset = Preset(
       id: widget.existing?.id ?? newId(),
       name: name,
-      providerId: widget.existing?.providerId ?? '',
-      baseUrl: _url.text.trim(),
-      apiKey: _key.text.trim(),
+      providerId: _provider,
+      baseUrl: _provider == 'polza'
+          ? PolzaAuthService.polzaBaseUrl : RouterAiAuthService.routeraiBaseUrl,
+      apiKey: '',
       model: _model.text.trim(),
       stream: _stream,
       temperature: widget.existing?.temperature ?? 1.0,
@@ -204,32 +204,14 @@ class _PresetEditScreenState extends State<PresetEditScreen> {
               decoration: const InputDecoration(labelText: 'Название'),
             ),
             _section(p, 'ПОДКЛЮЧЕНИЕ'),
-            TextField(
-              controller: _url,
-              autocorrect: false,
-              keyboardType: TextInputType.url,
-              cursorColor: p.accent,
-              decoration: const InputDecoration(
-                labelText: 'Base URL',
-                hintText: 'https://api.example.com',
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _key,
-              obscureText: !_showKey,
-              autocorrect: false,
-              enableSuggestions: false,
-              cursorColor: p.accent,
-              decoration: InputDecoration(
-                labelText: 'API-ключ',
-                suffixIcon: IconButton(
-                  icon: Icon(
-                    _showKey ? Icons.visibility_off : Icons.visibility,
-                  ),
-                  onPressed: () => setState(() => _showKey = !_showKey),
-                ),
-              ),
+            DropdownButtonFormField<String>(
+              initialValue: _provider,
+              decoration: const InputDecoration(labelText: 'Аккаунт OAuth'),
+              items: const [
+                DropdownMenuItem(value: 'polza', child: Text('Polza AI')),
+                DropdownMenuItem(value: 'routerai', child: Text('RouterAI')),
+              ],
+              onChanged: (id) { if (id != null) _provider = id; },
             ),
             const SizedBox(height: 12),
             TextField(

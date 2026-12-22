@@ -11,6 +11,7 @@ import 'package:flutter/foundation.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../app_state.dart';
+import 'oauth_callback.dart';
 import '../catalog/provider_catalog_service.dart';
 import '../storage.dart';
 import '../providers/polza_api.dart';
@@ -204,11 +205,12 @@ class PolzaAuthService extends ChangeNotifier {
   static const String defaultModel = 'deepseek/deepseek-chat';
 
   /// Имя приложения, которое Polza ожидает в параметре app_name.
-  static const String appName = 'GenTech Chat';
+  static const String appName = 'GenTech Workspace';
 
   final SecureTokenStore _tokenStore = SecureTokenStore();
   final Dio _dio = Dio(
     BaseOptions(
+      followRedirects: false,
       connectTimeout: const Duration(seconds: 15),
       receiveTimeout: const Duration(seconds: 15),
     ),
@@ -317,6 +319,10 @@ class PolzaAuthService extends ChangeNotifier {
       );
       return;
     }
+    if (!identical(pkce, _pendingPkce)) {
+      await server.close(force: true);
+      return;
+    }
     _loopbackServer = server;
     final redirectUri = 'http://127.0.0.1:${server.port}/auth/polza/callback';
     _pendingRedirectUri = redirectUri;
@@ -373,28 +379,21 @@ class PolzaAuthService extends ChangeNotifier {
           continue;
         }
 
-        final hasAuthParams = uri.queryParameters.containsKey('code') ||
-            uri.queryParameters.containsKey('error') ||
-            uri.queryParameters.containsKey('key') ||
-            uri.queryParameters.containsKey('api_key');
-
-        if (!hasAuthParams) {
+        if (request.method != 'GET' ||
+            !identical(sessionPkce, _pendingPkce) ||
+            !validCallback(uri, sessionRedirectUri, sessionPkce.state)) {
           request.response.statusCode = HttpStatus.notFound;
           await request.response.close();
           continue;
         }
 
-        // Отправляем красивую страницу успешного завершения в браузер
+        request.response.headers.set('Cache-Control', 'no-store');
+        request.response.headers.set('Referrer-Policy', 'no-referrer');
         request.response.statusCode = HttpStatus.ok;
         request.response.headers.contentType =
             ContentType('text', 'html', charset: 'utf-8');
         request.response.write(_callbackHtml);
         await request.response.close();
-
-        // Гарантируем, что при обмене используются именно те PKCE и callback_url,
-        // для которых был поднят этот сервер.
-        _pendingPkce = sessionPkce;
-        _pendingRedirectUri = sessionRedirectUri;
 
         await handleCallbackUri(uri);
         break;
@@ -418,7 +417,7 @@ class PolzaAuthService extends ChangeNotifier {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>GenTech Chat — Polza AI</title>
+  <title>GenTech Workspace — Polza AI</title>
   <style>
     body { background:#1B1A19; color:#F5F2EB; font-family:system-ui,sans-serif;
            display:flex; align-items:center; justify-content:center;
@@ -431,9 +430,8 @@ class PolzaAuthService extends ChangeNotifier {
 </head>
 <body>
   <div class="card">
-    <h2>Вход выполнен!</h2>
-    <p>Аккаунт Polza AI подключён к GenTech Chat. Можно закрыть вкладку
-       и вернуться в приложение.</p>
+    <h2>Вернитесь в GenTech Workspace</h2>
+    <p>Проверьте результат входа в приложении. Эту вкладку можно закрыть.</p>
   </div>
 </body>
 </html>
@@ -441,43 +439,17 @@ class PolzaAuthService extends ChangeNotifier {
 
   /// Обрабатывает редирект от провайдера.
   Future<bool> handleCallbackUri(Uri uri) async {
-    if (_isExchanging) return false;
-
-    final params = uri.queryParameters;
-    if (params.containsKey('error')) {
-      final desc = params['error_description'] ?? params['error'] ?? 'Отказ';
-      cancelAuthFlow(error: 'Авторизация отклонена: $desc');
+    final session = _pendingPkce;
+    final redirect = _pendingRedirectUri;
+    if (_isExchanging || session == null || redirect == null ||
+        !validCallback(uri, redirect, session.state)) return false;
+    if (uri.queryParameters.containsKey('error')) {
+      cancelAuthFlow(error: 'Вход отклонён. Попробуйте снова.');
       return false;
     }
-
-    final expectedState = _pendingPkce?.state;
-    final incomingState = params['state'];
-    if (expectedState != null &&
-        incomingState != null &&
-        incomingState.isNotEmpty &&
-        incomingState != expectedState) {
-      cancelAuthFlow(
-        error: 'Ошибка безопасности OAuth (несовпадение параметра state).',
-      );
-      return false;
-    }
-
-    // Провайдер мог вернуть готовый ключ прямо в callback.
-    final directKey = params['key'] ?? params['api_key'];
-    if (directKey != null && directKey.trim().startsWith('pza_')) {
-      return _finalizeLogin(accessToken: directKey.trim());
-    }
-
-    final code = params['code']?.trim() ?? '';
-    if (code.isEmpty) {
-      cancelAuthFlow(error: 'В ответе провайдера отсутствует код авторизации.');
-      return false;
-    }
-
-    return _exchangeCodeForToken(code);
+    return _exchangeCodeForToken(uri.queryParameters['code']!.trim());
   }
 
-  /// Обмен authorization_code + code_verifier (PKCE) на ключ Polza.
   Future<bool> _exchangeCodeForToken(String code) async {
     if (_isExchanging) return false;
     _isExchanging = true;
@@ -514,6 +486,7 @@ class PolzaAuthService extends ChangeNotifier {
         ),
       );
 
+      if (!identical(pkce, _pendingPkce)) return false;
       var body = response.data ?? '';
       var status = response.statusCode ?? 0;
 
@@ -542,6 +515,7 @@ class PolzaAuthService extends ChangeNotifier {
             validateStatus: (_) => true,
           ),
         );
+        if (!identical(pkce, _pendingPkce)) return false;
         if ((retryRes.statusCode ?? 0) >= 200 &&
             (retryRes.statusCode ?? 0) < 300) {
           response = retryRes;
@@ -590,6 +564,7 @@ class PolzaAuthService extends ChangeNotifier {
       );
       return false;
     } catch (e) {
+      if (!identical(pkce, _pendingPkce)) return false;
       _isExchanging = false;
       final dns = NetworkDiagnostics.isDnsFailure(e);
       cancelAuthFlow(
@@ -603,38 +578,6 @@ class PolzaAuthService extends ChangeNotifier {
     }
   }
 
-  /// Ручное завершение входа: ссылка редиректа, код либо ключ.
-  Future<bool> completeWithCodeOrKey(String rawInput) async {
-    final input = rawInput.trim();
-    if (input.isEmpty) return false;
-    _errorMessage = null;
-    _status = PolzaAuthStatus.authenticating;
-    notifyListeners();
-
-    if (input.startsWith('http://') ||
-        input.startsWith('https://') ||
-        input.startsWith('gentech://')) {
-      final uri = Uri.tryParse(input);
-      if (uri != null) {
-        // Если пользователь вставил полный callback URL вручную, убедимся,
-        // что базовый callback_url совпадает с тем, куда редиректнул сервер.
-        _pendingRedirectUri ??=
-            '${uri.scheme}://${uri.authority}${uri.path}';
-        return handleCallbackUri(uri);
-      }
-    }
-    if (!input.startsWith('pza_') && _pendingPkce != null) {
-      return _exchangeCodeForToken(input);
-    }
-    if (!input.startsWith('pza_')) {
-      cancelAuthFlow(error: 'Ключ Polza должен начинаться с pza_.');
-      return false;
-    }
-    return _finalizeLogin(accessToken: input);
-  }
-
-  /// Финал входа: сохранение ключа, статус authenticated, уведомление
-  /// слушателей и применение к настройкам.
   Future<bool> _finalizeLogin({
     required String accessToken,
     String userId = '',
@@ -657,23 +600,10 @@ class PolzaAuthService extends ChangeNotifier {
     await _tokenStore.saveTokens(accessToken: accessToken);
     await _tokenStore.saveAccount(_account!);
     applyToSettings();
-    await _updateActivePreset(accessToken);
     notifyListeners();
     unawaited(refreshAccountStatus());
     _syncCatalog(accessToken);
     return true;
-  }
-
-  /// Обновляет активный пресет свежим OAuth-токеном Polza AI.
-  Future<void> _updateActivePreset(String token) async {
-    try {
-      final pr = presets.active;
-      if (pr == null) return;
-      if (!pr.baseUrl.trim().toLowerCase().contains('polza.ai')) return;
-      pr.apiKey = token;
-      pr.baseUrl = polzaBaseUrl;
-      await presets.upsert(pr);
-    } catch (_) {}
   }
 
   /// Прописывает URL, ключ Polza AI и модель в активные настройки.

@@ -1,0 +1,60 @@
+import 'package:flutter_rustore_pay/api/flutter_rustore_pay_client.dart';
+import 'package:flutter_rustore_pay/model/acknowledgement_state.dart';
+import 'package:flutter_rustore_pay/model/product_type.dart';
+import 'package:flutter_rustore_pay/model/purchase.dart';
+
+import 'billing.dart';
+
+Billing createBilling() => _RuStore();
+
+class _RuStore implements Billing {
+  static const _ids = {
+    Plan.monthly: '@MONTHLY@',
+    Plan.yearly: '@YEARLY@',
+  };
+  final client = RuStorePayClient.instance;
+
+  @override
+  Future<Map<Plan, String>> prices() async {
+    final products = await client.productInteractor.getProducts(_ids.values.toList());
+    return {
+      for (final product in products)
+        if (product.type == ProductType.subscription &&
+            product.amountLabel.trim().isNotEmpty)
+          for (final entry in _ids.entries)
+            if (entry.value == product.productId) entry.key: product.amountLabel,
+    };
+  }
+
+  @override
+  Future<void> checkout(Plan plan) async {
+    await client.purchaseInteractor.purchase(_ids[plan]!);
+  }
+
+  @override
+  Future<Entitlement?> current() async {
+    final purchases = await client.purchaseInteractor.getPurchases(
+        productType: ProductType.subscription);
+    Entitlement? best;
+    for (final purchase in purchases.whereType<SubscriptionPurchase>()) {
+      if (purchase.status != SubscriptionPurchaseStatus.active ||
+          purchase.sandbox != const bool.fromEnvironment('RUSTORE_SANDBOX')) {
+        continue;
+      }
+      final plan = _ids.entries.where((e) => e.value == purchase.productId).firstOrNull;
+      final until = DateTime.tryParse(purchase.expirationDate)?.toUtc();
+      if (plan == null || until == null || !until.isAfter(DateTime.now())) continue;
+      if (purchase.acknowledgementState == AcknowledgementState.pending) {
+        final state = await client.purchaseInteractor.updateAcknowledgementState(
+            purchase.purchaseId, AcknowledgementState.acknowledged);
+        if (state != AcknowledgementState.acknowledged) {
+          throw StateError('RuStore acknowledgement pending');
+        }
+      }
+      if (best == null || until.isAfter(best.until)) {
+        best = (plan: plan.key, until: until);
+      }
+    }
+    return best;
+  }
+}

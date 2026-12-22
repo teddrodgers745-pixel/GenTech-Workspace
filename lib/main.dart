@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'app_state.dart';
+import 'core/access/workspace_access.dart';
+import 'features/access/access_screen.dart';
 import 'core/auth/polza_auth_service.dart';
 import 'core/auth/routerai_auth_service.dart';
 import 'core/catalog/provider_catalog_service.dart';
@@ -61,6 +63,7 @@ Future<void> _startWorkspace() async {
   await presets.load();
   await polzaAuth.load();
   await routerAiAuth.load();
+  await workspaceAccess.initialize();
   await _seedDefaultTools();
   runApp(const GenTechChatApp());
 
@@ -333,14 +336,23 @@ class SplashScreen extends StatefulWidget {
 }
 
 class _SplashScreenState extends State<SplashScreen> {
+  static void _enter(BuildContext context, bool connect) {
+    unawaited(storage.setString('welcome_oauth_v1', 'seen'));
+    Navigator.of(context).pushReplacement(MaterialPageRoute<void>(
+        builder: (_) => WorkspaceScreen(initialConnections: connect)));
+  }
+
   @override
   void initState() {
     super.initState();
-    Timer(const Duration(milliseconds: 500), () {
+    Timer(const Duration(milliseconds: 500), () async {
+      final welcome = await storage.getString('welcome_oauth_v1') != 'seen';
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
         PageRouteBuilder(
-          pageBuilder: (_, __, ___) => const WorkspaceScreen(),
+          pageBuilder: (routeContext, _, __) => welcome
+              ? WelcomeScreen(onContinue: (connect) => _enter(routeContext, connect))
+              : const WorkspaceScreen(),
           transitionsBuilder: (_, anim, __, child) {
             return FadeTransition(opacity: anim, child: child);
           },

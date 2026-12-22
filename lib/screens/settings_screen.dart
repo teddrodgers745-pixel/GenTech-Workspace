@@ -14,7 +14,8 @@ import '../models.dart';
 import '../services/tts_service.dart';
 import 'preset_edit_screen.dart';
 import '../theme.dart';
-import '../widgets/global_connection_section.dart';
+import '../core/access/workspace_access.dart';
+import '../features/access/access_screen.dart';
 import '../widgets/polza_auth_section.dart';
 import '../widgets/routerai_auth_section.dart';
 import '../widgets/search_settings_section.dart';
@@ -58,13 +59,6 @@ class SettingsScreenState extends State<SettingsScreen> {
   void _snack(String text) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
-
-  // Секция «АКТИВНОЕ ПОДКЛЮЧЕНИЕ» и общая кнопка «Загрузить модели»
-  // удалены: Polza и RouterAI можно подключать одновременно, поэтому
-  // кнопка «Загрузить модели» и список моделей теперь живут ВНУТРИ
-  // карточек PolzaAuthSection / RouterAiAuthSection и появляются только
-  // после успешного OAuth-входа. «НОВОЕ ПОДКЛЮЧЕНИЕ» (ручной ввод)
-  // остаётся ниже отдельной секцией.
 
   /// Экспорт: все пресеты из Storage -> JSON без API-ключей -> буфер обмена.
   Future<void> _exportPresets() async {
@@ -291,9 +285,7 @@ class SettingsScreenState extends State<SettingsScreen> {
   Widget _overview(Palette p) {
     final model = settings.currentModelId;
     final descriptions = {
-      SettingsArea.connections: routerAiAuth.showConnection
-          ? 'Polza AI, RouterAI и ручной ввод API'
-          : 'Polza AI и ручной ввод API',
+      SettingsArea.connections: 'Polza AI и RouterAI через OAuth',
       SettingsArea.profiles:
           presets.active?.name ?? 'Выбор модели и системные инструкции',
       SettingsArea.appearance:
@@ -324,6 +316,15 @@ class SettingsScreenState extends State<SettingsScreen> {
                 : SettingsArea.profiles),
           ),
         ),
+        ListenableBuilder(listenable: workspaceAccess, builder: (context, _) => Card(
+          child: ListTile(
+            leading: Icon(Icons.workspace_premium_outlined, color: p.accent),
+            title: const Text('Доступ к GenTech'),
+            subtitle: Text(accessSummary(workspaceAccess)),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => AccessScreen.open(context),
+          ),
+        )),
         const SizedBox(height: 18),
         for (final section in SettingsArea.values)
           Padding(
@@ -345,9 +346,9 @@ class SettingsScreenState extends State<SettingsScreen> {
 
   List<Widget> _controls(SettingsArea area, Palette p) => switch (area) {
         SettingsArea.connections => [
+            const Padding(padding: EdgeInsets.only(bottom:16), child:Text(providerNotice)),
             const PolzaAuthSection(),
-            if (routerAiAuth.showConnection) const RouterAiAuthSection(),
-            const GlobalConnectionSection(),
+            const RouterAiAuthSection(),
           ],
         SettingsArea.profiles => [
             Card(

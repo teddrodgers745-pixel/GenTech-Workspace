@@ -58,7 +58,8 @@ import '../widgets/attachment_strip.dart';
 import '../widgets/message_view.dart';
 import '../widgets/theme_toggle_action.dart';
 import 'history_drawer.dart';
-import 'live_screen.dart';
+import '../core/access/workspace_access.dart';
+import '../features/access/access_screen.dart';
 import 'quick_access_sheet.dart';
 import 'settings_screen.dart';
 
@@ -563,7 +564,20 @@ class ChatScreenState extends State<ChatScreen> {
 
   // ---------- отправка ----------
 
+  bool _allowRequest() {
+    if (!workspaceAccess.canGenerate) {
+      AccessScreen.open(context);
+      return false;
+    }
+    if (!hasModelSession(store.model)) {
+      _snack('Подключите Polza AI или RouterAI и выберите модель в быстром доступе.');
+      return false;
+    }
+    return true;
+  }
+
   Future<void> _send() async {
+    if (!_allowRequest()) return;
     if (_preparing || _streaming) return;
     final submission = ++_submission;
     _preparing = true;
@@ -591,7 +605,11 @@ class ChatScreenState extends State<ChatScreen> {
 
     final existing = store.current;
     if (existing != null) store.pinModel(existing);
-    final modelId = store.model.modelId;
+    final selection = store.model;
+    final token = chatConfig().apiKey;
+    bool stillCurrent() => mounted && store.current == existing &&
+        store.model == selection && chatConfig().apiKey == token && _allowRequest();
+    final modelId = selection.modelId;
     String genType;
     try {
       genType = await ModelTypeOverrideStore.instance.effectiveType(modelId);
@@ -639,7 +657,7 @@ class ChatScreenState extends State<ChatScreen> {
       )) {
         return;
       }
-      await _sendImage(txt, references);
+      if (stillCurrent()) await _sendImage(txt, references);
       return;
     }
     if (genType == ModelTypes.video) {
@@ -651,7 +669,7 @@ class ChatScreenState extends State<ChatScreen> {
       )) {
         return;
       }
-      await _sendVideo(txt, references);
+      if (stillCurrent()) await _sendVideo(txt, references);
       return;
     }
     if (genType != ModelTypes.text) {
@@ -676,7 +694,7 @@ class ChatScreenState extends State<ChatScreen> {
     } catch (_) {
       apiContent = txt;
     }
-    if (!mounted) return;
+    if (!stillCurrent()) return;
 
     final chat = store.current ?? store.createChat();
     final shown = txt.isEmpty
@@ -1008,6 +1026,7 @@ class ChatScreenState extends State<ChatScreen> {
   /// images API, текст -> _runCompletion. Без снимка (старая история) —
   /// ведёт себя как раньше (текстовый повтор), без падения.
   Future<void> _regenerate() async {
+    if (!_allowRequest()) return;
     final chat = store.current;
     if (chat == null || chat.messages.isEmpty || _streaming || _preparing) return;
     final original=chat.messages.reversed.where((m)=>m.role=='user').firstOrNull?.generationSnapshot;
@@ -1110,6 +1129,7 @@ class ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _continueReply(Chat chat, ChatMessage last) async {
+    if (!_allowRequest()) return;
     if (_streaming || _preparing || store.current != chat || chat.messages.lastOrNull != last) return;
     if (chatConfig().apiKey.isEmpty || store.model.modelId.isEmpty || _activeModel.current.kind != ActiveModelKind.text) {
       _snack('Выберите подключённую текстовую модель.');
@@ -1249,6 +1269,7 @@ class ChatScreenState extends State<ChatScreen> {
     if (err == null && !reply.unfinished &&
         chat.messages.contains(reply) &&
         reply.content.trim().isNotEmpty) {
+      await workspaceAccess.noteSuccess();
       await _materializeResponseFiles(reply, cfg.model.trim());
     }
     if (!mounted) {
@@ -1373,16 +1394,8 @@ class ChatScreenState extends State<ChatScreen> {
                       onAttach: _attach,
                       onSend: _send,
                       onStop: _stop,
-                      onStartLive: () {
-                        ttsService.stop();
-                        final key = chatConfig().apiKey.trim();
-                        Navigator.push(
-                          ctx,
-                          MaterialPageRoute(
-                            builder: (_) => LiveScreen(apiKey: key),
-                          ),
-                        );
-                      },
+                      onStartLive: () => _snack(
+                          'Прямой голосовой режим Google недоступен через OAuth провайдера.'),
                     );
                   },
                 ),

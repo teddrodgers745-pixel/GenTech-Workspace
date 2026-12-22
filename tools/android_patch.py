@@ -9,10 +9,11 @@ Runs in CI after `flutter create`. Performs:
      so windowBackground and windowSplashScreenBackground are #101012
      (warm charcoal, matches the in-app splash).
 
-Every step is safe to run repeatedly and never fails the build:
-missing files are skipped with a notice.
+Use --rustore only in a clean, separate build directory. Invalid store
+configuration fails the build instead of silently publishing a preview.
 """
 
+import os
 import re
 import sys
 from pathlib import Path
@@ -137,16 +138,64 @@ def patch_styles() -> None:
         print(f"android_patch: {folder}/styles.xml rewritten (bg {SPLASH_BG})")
 
 
+def configure_rustore(root, config):
+    """Only for an isolated store build, never a normal test APK."""
+    app_id = config.get("RUSTORE_CONSOLE_ID", "")
+    monthly = config.get("RUSTORE_MONTHLY", "")
+    yearly = config.get("RUSTORE_YEARLY", "")
+    if (not re.fullmatch(r"[1-9][0-9]*", app_id) or monthly == yearly or
+            not all(re.fullmatch(r"[A-Za-z0-9_.-]+", sku) for sku in (monthly, yearly))):
+        raise ValueError("Require console ID and distinct monthly and yearly product IDs")
+    main = root / "android/app/src/main"
+    manifest = main / "AndroidManifest.xml"
+    xml = manifest.read_text()
+    if 'android:name="console_app_id_value"' not in xml:
+        if '</activity>' not in xml or '</application>' not in xml:
+            raise ValueError("Missing Android application or activity")
+        xml = xml.replace('</activity>', '''    <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="@string/gentech_pay_scheme"/>
+            </intent-filter>
+        </activity>''', 1).replace('</application>', '''    <meta-data android:name="console_app_id_value" android:value="@string/gentech_console_id"/>
+        <meta-data android:name="sdk_pay_scheme_value" android:value="@string/gentech_pay_scheme"/>
+    </application>''', 1)
+    gradle = root / 'android/app/build.gradle.kts'
+    build, n = re.subn(r'minSdk\s*=\s*(?:flutter\.minSdkVersion|24)\b',
+                       'minSdk = maxOf(24, flutter.minSdkVersion)', gradle.read_text())
+    if not n and 'minSdk = maxOf(24, flutter.minSdkVersion)' not in build:
+        raise ValueError("Check minSdk >= 24")
+    pub = root / "pubspec.yaml"
+    deps = pub.read_text()
+    if '  flutter_rustore_pay: 11.3.0' not in deps:
+        if 'flutter_rustore_pay:' in deps or '\ndependencies:\n' not in deps:
+            raise ValueError("Unexpected dependencies")
+        deps = deps.replace('\ndependencies:\n', '\ndependencies:\n  flutter_rustore_pay: 11.3.0\n', 1)
+    adapter = (ROOT / 'tools/rustore_pay.dart.in').read_text()
+    adapter = adapter.replace('@MONTHLY@', monthly).replace('@YEARLY@', yearly)
+    (main / 'res/values/rustore.xml').write_text(f'''<resources>
+    <string name="gentech_console_id" translatable="false">{app_id}</string>
+    <string name="gentech_pay_scheme" translatable="false">gentechpay{app_id}</string>
+</resources>
+''')
+    manifest.write_text(xml)
+    gradle.write_text(build)
+    pub.write_text(deps)
+    (root / 'lib/core/access/billing_factory.dart').write_text(adapter)
+
+
 def main() -> None:
     patch_manifest()
     patch_application_id()
     patch_styles()
+    if "--rustore" in sys.argv:
+        configure_rustore(ROOT, os.environ)
+    elif "flutter_rustore_pay:" in (ROOT / "pubspec.yaml").read_text():
+        raise ValueError("Use a clean checkout for a preview build")
     print("android_patch: done")
 
 
 if __name__ == "__main__":
-    try:
-        main()
-    except Exception as exc:  # never fail the build because of cosmetics
-        print(f"android_patch: unexpected error: {exc}", file=sys.stderr)
-        sys.exit(0)
+    main()

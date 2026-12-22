@@ -116,6 +116,8 @@ void main() {
       (t) async {
     await start(t);
     await tap(t, find.byTooltip('Открыть настройки'));
+    await t.drag(find.text('Подключения'), const Offset(0, -240));
+    await t.pumpAndSettle();
     await tap(t, find.text('Поиск в интернете'));
     expect(find.text('Режим поиска'), findsOneWidget);
     expect(find.text('MCP-серверы'), findsNothing);
@@ -136,12 +138,13 @@ void main() {
     expect(find.text('Добавить сервер'), findsOneWidget);
   });
 
-  testWidgets('Back from settings and MCP restores the chat and both drafts',
+  testWidgets('Back from OAuth settings and MCP restores the chat draft',
       (t) async {
     await start(t);
     await tap(t, find.byTooltip('Открыть настройки'));
     await tap(t, find.text('Подключения'));
-    await t.enterText(find.byType(TextField).first, 'https://example.com/v1');
+    expect(find.text('Войти через Polza'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
     await back(t);
     await back(t);
     await tap(t, find.text('История'));
@@ -151,7 +154,7 @@ void main() {
     expect(find.byType(SettingsScreen, skipOffstage: false), findsOneWidget);
     expect(find.byType(SettingsScreen), findsOneWidget);
     await tap(t, find.text('Подключения'));
-    expect(find.text('https://example.com/v1'), findsOneWidget);
+    expect(find.text('Войти через RouterAI'), findsOneWidget);
     await back(t);
     await tap(t, find.text('Интеграции'));
     await tap(t, find.text('MCP-серверы'));
@@ -173,7 +176,8 @@ void main() {
     await tap(t, find.text('План'));
     await tap(t, find.text('Выбрать модель'));
     await tap(t, find.text('Подключения'));
-    expect(find.text('Base URL'), findsOneWidget);
+    expect(find.text('Войти через Polza'), findsOneWidget);
+    expect(find.text('Base URL'), findsNothing);
     await tap(t, find.byType(BackButton));
     expect(find.text('Модели и пресеты'), findsOneWidget);
     await tap(t, find.byType(BackButton));

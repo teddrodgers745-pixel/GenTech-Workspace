@@ -1,6 +1,9 @@
 // Copyright (c) 2026 Minkail. All rights reserved.
 
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
+import '../core/chat_export.dart';
 
 import '../app_state.dart';
 import '../features/projects/projects_screen.dart';
@@ -145,7 +148,7 @@ class ChatHistoryList extends StatefulWidget {
   State<ChatHistoryList> createState() => _ChatHistoryListState();
 }
 
-enum _Action { rename, project, delete }
+enum _Action { rename, project, export, delete }
 
 class _ChatHistoryListState extends State<ChatHistoryList> {
   String _query = '';
@@ -177,6 +180,17 @@ class _ChatHistoryListState extends State<ChatHistoryList> {
 
   Future<void> _edit(Chat chat, _Action action) async {
     if (!widget.enabled) return;
+    if (action == _Action.export) {
+      try {
+        await Share.shareXFiles([
+          XFile.fromData(utf8.encode(exportChatText(chat)), mimeType: 'text/plain'),
+        ], fileNameOverrides: ['GenTech-${chat.createdAt.millisecondsSinceEpoch}.txt']);
+      } catch (_) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Не удалось экспортировать чат')));
+      }
+      return;
+    }
     if (action == _Action.project) {
       await chooseChatProject(context, chat);
       return;
@@ -307,6 +321,9 @@ class _ChatHistoryListState extends State<ChatHistoryList> {
                               PopupMenuItem(
                                   value: _Action.project,
                                   child: Text('Выбрать проект')),
+                              PopupMenuItem(
+                                  value: _Action.export,
+                                  child: Text('Экспорт текста (.txt)')),
                               PopupMenuItem(
                                   value: _Action.delete,
                                   child: Text('Удалить')),
